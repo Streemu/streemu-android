@@ -4,6 +4,12 @@ frases curtas, sem causa técnica e sem nome de pessoa (o arquivo vai para o rep
 PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última versão); quem lança renomeia a seção para a versão.
 -->
 
+## 0.1.31 — 2026-11-28
+Uma tela nova para quem quiser ajudar o Streemu a continuar no ar.
+
+### Novo
+- **Apoiar o Streemu:** na aba Mais, toque em "Apoiar o Streemu" para ler o recado da Mumu e abrir a página de apoio no navegador. O Streemu não tem anúncio e o app não pede valor nem dados de pagamento. Depois da quinta live que você assistir, o Início mostra um convite para conhecer a tela, uma única vez.
+
 ## 0.1.30 — 2026-11-28
 Vídeo mais firme em alguns celulares e um novo jeito de acompanhar um amigo.
 
