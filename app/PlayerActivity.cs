@@ -155,7 +155,7 @@ public partial class PlayerActivity : Android.App.Activity, Ui.IFixoEscuro
         Sessao.Mudou -= AoMudarSala;
         Telemetria.Ativo = false;
         try { if (_redeCallback != null) _rede?.UnregisterNetworkCallback(_redeCallback); } catch { }
-        foreach (var m in _molduras) m.Peca.Fechar();
+        foreach (var m in _molduras) { Acompanhar.ServicoDeAcompanhar.AssistindoMudou(m.Peca.Conta, false); m.Peca.Fechar(); }
         Atualizacao.PlayerFechou();
         base.OnDestroy();
     }

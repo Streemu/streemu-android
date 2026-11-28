@@ -219,6 +219,7 @@ sealed partial class PecaDoPlayer
         if (sala is not { Connected: true }) { _pedindo = false; Esperando("Sem conexão com o grupo.", sala?.Status ?? "", erro: true); return; }
         if (sala.Friends.FirstOrDefault(f => f.Id == Conta)?.Live is not { } live) { _pedindo = false; Esperando($"{Apelido} não está mais ao vivo.", "", erro: true); return; }
         Esperando("Preparando a conexão...");
+        _streamAssistida = live.StreamId;
         string sid = IdAleatorio(12);
         PeerLink link;
         try
@@ -276,7 +277,8 @@ sealed partial class PecaDoPlayer
                 break;
             case "parar":
                 EncerrarLigacao(avisar: false);
-                Esperando($"{apelido} parou de transmitir.", "", erro: true);
+                MarcarLiveTerminada();
+                Esperando($"{apelido} parou de transmitir.", Acompanhar.ServicoDeAcompanhar.TextoDaVolta(Conta), erro: true);
                 break;
         }
     }
@@ -290,9 +292,40 @@ sealed partial class PecaDoPlayer
     /// <summary>A live acabou sem "parar" (o PC caiu, por exemplo): a sala avisa que a pessoa não está mais ao vivo nesta sala.</summary>
     public void AoMudarSala()
     {
+        if (VoltaAcompanhada()) return;
         if (CodigoTeste != null || _link == null || Sessao.Sala is not { Connected: true } sala) return;
         if (sala.Friends.FirstOrDefault(f => f.Id == Conta)?.Live == null)
-        { EncerrarLigacao(avisar: false); Esperando($"A live de {Apelido} terminou.", "", erro: true); }
+        {
+            EncerrarLigacao(avisar: false);
+            MarcarLiveTerminada();
+            Esperando($"A live de {Apelido} terminou.", Acompanhar.ServicoDeAcompanhar.TextoDaVolta(Conta), erro: true);
+        }
+    }
+
+    /// <summary>Quando a live desta peça acabou (a janela segue aberta com o aviso), para o "Continuar assistindo" saber se ainda está no prazo (spec 038).</summary>
+    DateTime? LiveTerminouEm;
+    string? _streamAssistida, _streamQueAcabou;
+
+    /// <summary>
+    /// Guarda quando e qual live acabou. A mensagem "parar" chega antes de a sala tirar a live da lista (caso de 2026-11-28: a volta disparou 150 ms depois
+    /// do aviso, com a live velha ainda listada); por isso <see cref="VoltaAcompanhada"/> só vale para uma live com outro id.
+    /// </summary>
+    void MarcarLiveTerminada() { LiveTerminouEm = DateTime.Now; _streamQueAcabou = _streamAssistida; }
+
+    /// <summary>
+    /// "Continuar assistindo" (spec 038): o amigo acompanhado fechou a live e abriu outra enquanto esta janela seguia aberta com o aviso. Pede de novo, e o
+    /// <see cref="AssistirAsync"/> já pega a live nova da sala. Sem isto o celular ficava parado no aviso e nunca entrava sozinho.
+    /// </summary>
+    bool VoltaAcompanhada()
+    {
+        if (LiveTerminouEm is not { } fim || _fechando || CodigoTeste != null) return false;
+        if (Sessao.Sala is not { Connected: true } sala || sala.Friends.FirstOrDefault(f => f.Id == Conta)?.Live is not { } live) return false;
+        if (live.StreamId == _streamQueAcabou) return false;   // a live que acabou ainda na lista da sala: esperar a nova
+        if (!Acompanhar.ServicoDeAcompanhar.PrazoVale(Conta, fim)) return false;
+        LiveTerminouEm = null;
+        Streemu.Util.Log.Info($"[{Apelido}] Continuar assistindo: ele voltou ao vivo dentro do prazo; entrando de novo.");
+        _ = AssistirAsync();
+        return true;
     }
 
     /// <summary>Wi-Fi para 4G (ou o contrário) muda o endereço: o túnel antigo morre. Pede de novo com uma ligação nova pela rede nova.</summary>

@@ -95,9 +95,7 @@ public partial class MainActivity
     void AssistirPelaTransmissao(JsonObject anuncio)
     {
         if (Atualizacao.BloqueiaSala) { MostrarAtualizacao(); return; }
-        StartActivity(new Intent(this, typeof(Filme.FilmeActivity)).PutExtra("stream", true)
-            .PutExtra("anfitriao", JsonSeguro.Texto(anuncio["de"]) ?? "").PutExtra("anfitriao_nome", JsonSeguro.Texto(anuncio["anfitriao"]) ?? "o anfitrião")
-            .PutExtra("filme", JsonSeguro.Texto(anuncio["filme"]) ?? "").PutExtra("titulo", JsonSeguro.Texto(anuncio["nome"]) ?? ""));
+        StartActivity(Filme.FilmeActivity.IntentDeTransmissao(this, anuncio));   // a mesma abertura da volta do "continuar assistindo" (spec 038)
     }
 
     /// <summary>"Assistir" no cartão: abre a FilmeActivity com o arquivo baixado (o contêiner já foi conferido ao terminar).</summary>

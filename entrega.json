@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.29",
-  "versionCode": 30,
-  "notas": "- Não trata como queda do decodificador a saída da tela do player\n- Corrige a abertura do decodificador no Samsung A11 e fecha a telemetria da live",
+  "versao": "0.1.30",
+  "versionCode": 31,
+  "notas": "- Continuar assistindo: o app volta a assistir sozinho quando o amigo abre outra live ou filme",
   "obrigatoria": false,
-  "privado": "78a36d74a71feb91441a193820079d08e84d0882"
+  "privado": "61c185cd709b4094983536ba22f33bc3637e4ccb"
 }

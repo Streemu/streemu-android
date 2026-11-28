@@ -35,7 +35,7 @@ namespace Streemu.Proto.Filme;
 /// </summary>
 [Activity(Label = "Cinema", Exported = false, Theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen", ScreenOrientation = ScreenOrientation.Landscape,
           ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.KeyboardHidden)]
-public class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
+public partial class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
 {
     // anfitrião (F4)
     static FilmeActivity? _anfAtual;
@@ -94,6 +94,7 @@ public class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
         Sessao.NaoEntregue += AoNaoEntregar;
         if (_anf) { IniciarAnfitriao(); return; }
         if ((_arquivo == null && !_stream) || _anfitriao.Length == 0 || _filme.Length == 0) { Falhou("Faltou o arquivo ou a sessão."); return; }
+        LigarAcompanhar();   // FilmeActivity.Acompanhar.cs (spec 038)
         _ = Task.Run(EntrarAsync);
     }
 
@@ -552,6 +553,7 @@ public class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
     {
         if (_fechando) return;
         LogApp.Info("[filme] " + aviso);
+        MarcarFimParaAcompanhar();   // spec 038: daqui conta o prazo da volta
         try { _sessao?.Dispose(); } catch (Exception e) { LogApp.Info("[filme] fechar a sessão: " + e.Message); }
         _sessao = null; _player = null; _pstream = null;   // a Sessao fecha o player
         Falhou(aviso);
@@ -561,6 +563,7 @@ public class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
     protected override void OnDestroy()
     {
         _fechando = true;
+        DesligarAcompanhar();
         _cts.Cancel();
         Sessao.Mensagem -= AoReceberSala;
         Sessao.NaoEntregue -= AoNaoEntregar;

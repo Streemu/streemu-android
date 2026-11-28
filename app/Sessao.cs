@@ -38,6 +38,7 @@ static partial class Sessao
         AguardandoAtualizacao = aguardarAtualizacao;
         OuvirTrocaDeRede(c);
         _prefs = c.GetSharedPreferences("streemu", FileCreationMode.Private)!;
+        Acompanhar.ServicoDeAcompanhar.Iniciar(c);   // spec 038: os amigos marcados em "Continuar assistindo"
         Streemu.Util.Log.Line += l => Android.Util.Log.Info("Streemu", l);
         Conta = new ContaLeve(System.IO.Path.Combine(c.FilesDir!.AbsolutePath, "conta.json"), "celular (protótipo)", Cofre.Cifrar, Cofre.Abrir, ApelidoAntigo);
         Conta.NomeMudou += AoMudarNome;
@@ -241,6 +242,7 @@ static partial class Sessao
             var aoVivo = sala.Friends.Where(m => m.Live != null).Select(m => m.Live!.StreamId).ToHashSet();
             lock (_gate) foreach (var k in _miniaturas.Keys.Where(k => !aoVivo.Contains(k)).ToList()) _miniaturas.Remove(k);
             if (_app != null) Avisos.AvisoDeLive.Conferir(_app, sala.Friends);
+            Acompanhar.ServicoDeAcompanhar.Olhar(sala, TelaVisivel);   // spec 038: espera e entrada sozinha (só age com a tela na frente)
         }
         Avisar();
     }

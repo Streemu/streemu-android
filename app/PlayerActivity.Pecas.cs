@@ -28,6 +28,7 @@ public partial class PlayerActivity
         m.SomPedido += mm => { _doSom = mm; AplicarSom(); };
         m.DeNovoPedido += mm => mm.Peca.TentarDeNovo();
         _molduras.Add(m);
+        Acompanhar.ServicoDeAcompanhar.AssistindoMudou(peca.Conta, true);   // spec 038: só espera de volta quem eu estava assistindo
         _doSom ??= m;
         _area.AddView(m, new FrameLayout.LayoutParams(Tema.Cheio, Tema.Cheio));
         foreach (var x in _molduras) x.Multi(_molduras.Count > 1);
@@ -42,6 +43,7 @@ public partial class PlayerActivity
     {
         if (_molduras.Count <= 1) { Finish(); return; }
         _molduras.Remove(m);
+        Acompanhar.ServicoDeAcompanhar.AssistindoMudou(m.Peca.Conta, false);
         _fases.Remove(m);
         m.Peca.Fechar();
         _area.RemoveView(m);

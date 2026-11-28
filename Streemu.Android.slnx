@@ -8,6 +8,9 @@
   <Folder Name="/arquivos/">
     <Project Path="arquivos/Streemu.Arquivos.csproj" />
   </Folder>
+  <Folder Name="/acompanhar/">
+    <Project Path="acompanhar/Streemu.Acompanhar.csproj" />
+  </Folder>
   <Folder Name="/envio/">
     <Project Path="envio/Streemu.Envio.csproj" />
   </Folder>
@@ -23,5 +26,8 @@
   </Folder>
   <Folder Name="/testes/Arquivos/">
     <Project Path="testes/Arquivos/Arquivos.Testes.csproj" />
+  </Folder>
+  <Folder Name="/testes/Acompanhar/">
+    <Project Path="testes/Acompanhar/Acompanhar.Testes.csproj" />
   </Folder>
 </Solution>

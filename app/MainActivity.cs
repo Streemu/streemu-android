@@ -130,6 +130,7 @@ public partial class MainActivity : Android.App.Activity
         EnvioArquivos.EnvioDeArquivos.AoVoltarParaFrente(this);   // religa o serviço de arquivos se o Android o pausou (spec 030)
         Sessao.ReconectarSala();   // voltou do segundo plano: a conexão pode ter morrido sem aviso
         Sessao.TelaVisivel = true;
+        LigarAcompanhar();   // MainActivity.Acompanhar.cs (spec 038)
         Avisos.AvisosDeSegundoPlano.IniciarSeLigado(this);   // liga o serviço dos avisos (com o app na frente o Android deixa)
         if (_raiz == null) return;
         Atualizacao.Mostrar(this);
@@ -140,6 +141,7 @@ public partial class MainActivity : Android.App.Activity
     protected override void OnPause()
     {
         Sessao.TelaVisivel = false;
+        DesligarAcompanhar();
         Atualizacao.Ocultar(this);
         base.OnPause();
     }

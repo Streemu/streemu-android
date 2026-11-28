@@ -47,6 +47,7 @@
     <EmbeddedResource Include="NOVIDADES.md" LogicalName="NOVIDADES.md" />
     <ProjectReference Include="../cinema/Streemu.Cinema.csproj" />
     <ProjectReference Include="../arquivos/Streemu.Arquivos.csproj" />
+    <ProjectReference Include="../acompanhar/Streemu.Acompanhar.csproj" />
     <PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer" Version="1.9.2.1" />
     <!-- lib/arm64-v8a/libsrt.so (nativo/compilar-srt.ps1) entra sozinho: o .NET for Android empacota lib/<abi>/*.so por convenção -->
   </ItemGroup>

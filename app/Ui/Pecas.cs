@@ -218,10 +218,15 @@ static partial class Telas
         var n = Tema.Texto(c, nick, 16, negrito: true);
         n.SetMaxLines(1); n.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
         textos.AddView(n);
-        var e = Tema.Texto(c, estado, 14, corEstado == Tema.AoVivo ? Tema.AoVivo : Tema.TextoApagado);
+        var e = Tema.Texto(c, MenuDoAmigo.Detalhe(conta, estado), 14, corEstado == Tema.AoVivo ? Tema.AoVivo : Tema.TextoApagado);
         e.SetMaxLines(1); e.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
         textos.AddView(e);
         linha.AddView(textos, Tema.Lp(0, Tema.Ajusta, 1));
+        if (c is Android.App.Activity tela)   // spec 038: o toque longo abre o "Continuar assistindo"
+        {
+            linha.LongClickable = true;
+            linha.LongClick += (_, _) => MenuDoAmigo.Mostrar(tela, conta, nick);
+        }
         if (tocar != null)
         {
             var b = Tema.Selo(c, "Assistir", Tema.Destaque);
