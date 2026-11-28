@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.30",
-  "versionCode": 31,
-  "notas": "- Continuar assistindo: o app volta a assistir sozinho quando o amigo abre outra live ou filme",
+  "versao": "0.1.31",
+  "versionCode": 32,
+  "notas": "- Android: tela Apoiar na estrutura nova (item em Mais e convite no Início)\n- Android: convite único para a tela Apoiar, em cartão no Ao vivo\n- Android: Apoiar sem Toast duplicado no Android 13+\n- Android: tela Apoiar (recado da Mumu e botão para o site de apoio)",
   "obrigatoria": false,
-  "privado": "61c185cd709b4094983536ba22f33bc3637e4ccb"
+  "privado": "f0665575f6cb5bf1a841f59ee2d2f9e6de79d6e4"
 }

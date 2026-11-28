@@ -14,7 +14,7 @@ static partial class Telas
     // ================================================================================================ Mais
 
     /// <summary>Monta a aba Mais. Ex.: <c>Telas.Mais(this, TrocarApelido, ConfirmarSaida, AbrirNovidades)</c></summary>
-    public static ScrollView Mais(Context c, Action trocarApelido, Action sair, Action abrirNovidades, Action abrirMenuDoAvatar)
+    public static ScrollView Mais(Context c, Action trocarApelido, Action sair, Action abrirNovidades, Action abrirMenuDoAvatar, Action apoiar)
     {
         var col = Tema.Coluna(c);
         int m = Margem(c);
@@ -26,6 +26,7 @@ static partial class Telas
         col.AddView(TituloDaTela(c, "Mais"));
         col.AddView(TituloDeSecao(c, "Você"));
         col.AddView(CartaoDoNome(c, trocarApelido, abrirMenuDoAvatar));
+        col.AddView(CartaoDoApoio(c, apoiar));
         col.AddView(TituloDeSecao(c, "Aparência"));
         col.AddView(CartaoDaAparencia(c));
         col.AddView(TituloDeSecao(c, "Diagnóstico"));
@@ -63,6 +64,29 @@ static partial class Telas
         linha.AddView(Tema.Icone(c, Resource.Drawable.ic_seta, Tema.TextoApagado));
         cartao.AddView(linha);
         return cartao;
+    }
+
+    /// <summary>"Apoiar o Streemu": abre a tela do recado da Mumu (o app só leva ao site de apoio, sem valor nem pagamento dentro dele).</summary>
+    static View CartaoDoApoio(Context c, Action apoiar)
+    {
+        var cartao = Cartao(c);
+        var linha = Tema.Linha(c);
+        linha.SetPadding(Tema.Dp(c, 16), Tema.Dp(c, 12), Tema.Dp(c, 16), Tema.Dp(c, 12));
+        linha.SetMinimumHeight(Tema.Dp(c, 64));
+        linha.Background = Tema.Tocavel(c, Tema.Cartao, 0);
+        linha.Clickable = true;
+        linha.Click += (_, _) => apoiar();
+        var coracao = Tema.Icone(c, Resource.Drawable.ic_coracao, Tema.Destaque, 28);
+        coracao.ImportantForAccessibility = ImportantForAccessibility.No;
+        linha.AddView(coracao);
+        var textos = Tema.Coluna(c);
+        textos.SetPadding(Tema.Dp(c, 16), 0, 0, 0);
+        textos.AddView(Tema.Texto(c, "Apoiar o Streemu", 16, negrito: true));
+        textos.AddView(Tema.Texto(c, "Dois amigos, sem anúncio · toque para saber mais", 13, Tema.TextoApagado));
+        linha.AddView(textos, Tema.Lp(0, Tema.Ajusta, 1));
+        linha.AddView(Tema.Icone(c, Resource.Drawable.ic_seta, Tema.TextoApagado));
+        cartao.AddView(linha);
+        return ComMargemDeCima(c, cartao, 12);
     }
 
     static View CartaoDoDiagnostico(Context c)

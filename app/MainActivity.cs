@@ -115,6 +115,7 @@ public partial class MainActivity : Android.App.Activity
     protected override void OnStop()
     {
         _visivel = false;
+        EncerrarConviteSeVisto();
         Streemu.Proto.Avatares.RelogioDeAvatar.ParaTudo();   // avatar de GIF não anima com o app no fundo
         Sessao.Mudou -= MarcarRedesenho;
         ServicoTransmissao.Mudou -= MarcarRedesenho;
@@ -134,6 +135,7 @@ public partial class MainActivity : Android.App.Activity
         Avisos.AvisosDeSegundoPlano.IniciarSeLigado(this);   // liga o serviço dos avisos (com o app na frente o Android deixa)
         if (_raiz == null) return;
         Atualizacao.Mostrar(this);
+        ConferirConvite();
         // voltando do navegador: o campo do código já pronto para digitar
         if (_codigo != null) { _codigo.RequestFocus(); MostrarTeclado(_codigo); }
     }
@@ -170,7 +172,7 @@ public partial class MainActivity : Android.App.Activity
         _raiz.PostDelayed(() => { _redesenhoMarcado = false; if (_visivel) Atualizar(); }, 150);
     }
 
-    bool _mostrandoInicio;
+    bool _mostrandoInicio, _montouAntes;
     void Montar()
     {
         _raiz.RemoveAllViews();
@@ -178,7 +180,10 @@ public partial class MainActivity : Android.App.Activity
         _botoesNav.Clear();
         _codigo = null; _erroEntrada = null; _telaAtual = null;
         _atualizacaoNaEntrada = null;
+        bool eraInicio = _mostrandoInicio;
         _mostrandoInicio = Sessao.Conta.TemConta;
+        if (_mostrandoInicio && !eraInicio && _montouAntes) _entrouNaContaAgora = true;   // entrou na conta agora (login), não a abertura com a conta já feita
+        _montouAntes = true;
         if (_mostrandoInicio) MontarInicio(); else MontarEntrada();
     }
 

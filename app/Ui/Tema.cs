@@ -2,6 +2,7 @@ using Android.Content;
 using Android.Content.Res;
 using Android.Graphics;
 using Android.Graphics.Drawables;
+using Android.Provider;
 using Android.Util;
 using Android.Views;
 using Android.Widget;
@@ -100,6 +101,22 @@ static class Tema
         i.LayoutParameters = new LinearLayout.LayoutParams(Dp(c, tamanhoDp), Dp(c, tamanhoDp));
         return i;
     }
+
+    /// <summary>Fonte de assinatura à mão: a "cursive" do sistema (Dancing Script na maioria dos Androids) ou, se o aparelho não tiver, a sans-serif em itálico.</summary>
+    public static Typeface Manuscrita()
+    {
+        var cursiva = Typeface.Create("cursive", TypefaceStyle.Normal)!;
+        var comum = Typeface.Create("sans-serif", TypefaceStyle.Normal)!;
+        using var p = new Paint();
+        const string amostra = "Mumu e Streemu";
+        p.SetTypeface(comum); float larguraComum = p.MeasureText(amostra);
+        p.SetTypeface(cursiva);
+        return Math.Abs(p.MeasureText(amostra) - larguraComum) > 0.5f ? cursiva : Typeface.Create("sans-serif", TypefaceStyle.Italic)!;
+    }
+
+    /// <summary>"Remover animações" ligado nas opções do sistema (escala 0): quem pede isso não quer entrada, respiração nem pulso.</summary>
+    public static bool AnimacoesLigadas(Context c) =>
+        Settings.Global.GetFloat(c.ContentResolver, Settings.Global.AnimatorDurationScale, 1f) > 0f;
 
     public static LinearLayout Linha(Context c, GravityFlags g = GravityFlags.CenterVertical)
         { var l = new LinearLayout(c) { Orientation = Android.Widget.Orientation.Horizontal }; l.SetGravity(g); return l; }
