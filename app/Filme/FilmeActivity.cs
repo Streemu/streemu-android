@@ -336,7 +336,8 @@ public partial class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
                 if (_sessao != null) Encerrado(_recusa);
                 break;
             case "filme_parar":
-                Encerrado($"{apelido} encerrou a sessão.");
+                // o anfitrião soltou esta ligação, que ficou perdida (o filme dele continua; quem fecha o filme manda filme_fechado). Ele repete o aviso: a tela que já mostra o fim fica como está
+                if (_voltar.Visibility != ViewStates.Visible) Encerrado("A sua conexão ficou fora do ar tempo demais. Entre de novo no filme.");
                 break;
         }
     });

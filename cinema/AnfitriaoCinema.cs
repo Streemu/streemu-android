@@ -13,7 +13,7 @@ namespace Streemu.Filme;
 ///   <c>filme_aceito {sessao, codigo}</c> ou <c>filme_recusado {sessao, motivo}</c>.</item>
 /// <item>Mensagens <c>filme_*</c> do túnel vão para a <see cref="Sessao"/> (filme_pronto, filme_pedido, filme_carregado...), com o "id" carimbado pela ligação;
 ///   <c>filme_baixar</c> vira um <see cref="Envio"/> lendo do Stream que <c>abrir</c> devolve.</item>
-/// <item><c>filme_parar {sessao}</c> encerra a ligação e tira a pessoa da lista (Sessao.AmigoSaiu).</item>
+/// <item><c>filme_parar {sessao}</c> encerra a ligação e tira a pessoa da lista (Sessao.AmigoSaiu). O anfitrião também o manda ao soltar uma ligação perdida.</item>
 /// </list>
 /// O que a Sessao manda (estado, permissões) sai copiado por todas as ligações (<see cref="EnviarATodos"/>). As mensagens do túnel e da sala podem chegar em qualquer thread: o parâmetro
 /// <c>naThread</c> as leva para a thread da tela (a Sessao não é thread-safe); nos testes é direto.
@@ -38,6 +38,20 @@ public sealed partial class AnfitriaoCinema : IDisposable
     readonly Dictionary<string, PeerLink> _links = new();
     readonly Dictionary<Tunnel, Envio> _envios = new();
     readonly Dictionary<string, int> _aceitando = new();
+    readonly Dictionary<string, long> _ultimoBom = new();   // por ligação: o último instante em que ela estava conectada (ou o de quando foi criada)
+    readonly HashSet<string> _jaConectou = new();           // as que conectaram alguma vez: sem conexão agora, estão perdidas (as outras ainda podem estar nascendo)
+    readonly Dictionary<string, (string Pessoa, int Faltam)> _soltas = new();   // ligações soltas que o outro lado pode ainda não saber: sessão → (pessoa, avisos que faltam)
+
+    /// <summary>
+    /// Quanto uma ligação pode ficar sem conexão antes de ser solta: a que nunca conectou (caso de 22/11: o PC pediu 4 vezes e nenhuma conectou) e a de quem teve o app morto sem mandar
+    /// filme_parar (caso de 2026-12-21). As duas contavam para sempre no teto de <see cref="MaxPorPessoa"/> e o celular recusava a pessoa com "já tem gente demais".
+    /// 75 s, como no Windows (SinalDoEspectador): a queda curta de rede sempre volta na mesma ligação.
+    /// </summary>
+    public TimeSpan TempoSemConectar { get; set; } = TimeSpan.FromSeconds(75);
+    /// <summary>
+    /// Com o teto cheio, o pedido novo toma o lugar da ligação perdida mais antiga da mesma pessoa. A que ainda não conectou só conta como perdida depois disto (quem entra espera 25 s por ela).
+    /// </summary>
+    public TimeSpan IdadeParaSoltarAoRepetir { get; set; } = TimeSpan.FromSeconds(30);
     readonly object _g = new();
     Timer? _tique;
     volatile bool _fechado;
@@ -80,9 +94,17 @@ public sealed partial class AnfitriaoCinema : IDisposable
     public void Iniciar()
     {
         _sessao.Mudou += AoMudar;
+        _sessao.AlguemNoFluxo = () => { lock (_g) return _streamSids.Any(_links.ContainsKey); };
         IniciarStream();
         Anunciar();
-        _tique = new Timer(_ => { if (!_fechado) Anunciar(); }, null, Intervalo, Intervalo);
+        _tique = new Timer(_ => { if (_fechado) return; Tentar(SoltarPresas); Tentar(AvisarSoltas); Tentar(Anunciar); }, null, Intervalo, Intervalo);
+    }
+
+    /// <summary>Exceção solta no Timer derruba o app: o anúncio lê a lista da Sessao enquanto a thread da tela a muda. O tique seguinte tenta de novo.</summary>
+    static void Tentar(Action passo)
+    {
+        try { passo(); }
+        catch (Exception e) { Log.Info($"[filme] o tique do anfitrião falhou: {e.GetType().Name}: {e.Message}"); }
     }
 
     void AoMudar()
@@ -149,13 +171,17 @@ public sealed partial class AnfitriaoCinema : IDisposable
     {
         if (_fechado || sid == "" || (de == _minhaConta && _minhaConta != "")) return;   // o pedido da minha própria conta vem de outro aparelho meu: não dá para responder
         lock (_g) if (_links.ContainsKey(sid)) return;
-        if (filme != _sessao.Filme) { await Enviar(de, Recusado(sid, $"O filme de {_meuNome} já fechou.")); return; }
-        bool cheio;
-        lock (_g)
+        if (filme != _sessao.Filme)
         {
-            int dele = _links.Values.Count(l => l.PeerId == de) + _aceitando.GetValueOrDefault(de);
-            cheio = dele >= MaxPorPessoa || _links.Count + _aceitando.Values.Sum() >= MaxTotal;
-            if (!cheio) _aceitando[de] = _aceitando.GetValueOrDefault(de) + 1;   // o CreateAsync leva segundos: o pedido em andamento já conta
+            Log.Info($"[filme] {apelido} pediu o filme \"{filme}\", mas o da sessão é \"{_sessao.Filme}\"; recusei com \"já fechou\".");
+            await Enviar(de, Recusado(sid, $"O filme de {_meuNome} já fechou.")); return;
+        }
+        bool cheio = !ReservarVaga(de, out var perdida);
+        if (cheio && perdida != null)
+        {
+            Log.Info($"[filme] {apelido} pediu para entrar com o teto cheio; soltei a ligação perdida mais antiga dele.");
+            Soltar(perdida);
+            cheio = !ReservarVaga(de, out _);
         }
         if (cheio)
         {
@@ -179,8 +205,8 @@ public sealed partial class AnfitriaoCinema : IDisposable
                 return;
             }
             bool entrou;
-            lock (_g) { entrou = !_fechado; if (entrou) _links[sid] = criado; }
-            if (!entrou) { criado.Dispose(); await Enviar(de, Recusado(sid, $"O filme de {_meuNome} já fechou.")); return; }
+            lock (_g) { entrou = !_fechado; if (entrou) { _links[sid] = criado; _ultimoBom[sid] = Environment.TickCount64; } }
+            if (!entrou) { Log.Info($"[filme] {apelido} pediu para entrar, mas o filme fechou enquanto eu preparava a ligação; recusei."); criado.Dispose(); await Enviar(de, Recusado(sid, $"O filme de {_meuNome} já fechou.")); return; }
             var link = criado;
             link.Control += m => AoReceberTunel(link, m);
             Log.Info($"[filme] {apelido} está entrando no filme.");
@@ -190,6 +216,20 @@ public sealed partial class AnfitriaoCinema : IDisposable
         finally
         {
             lock (_g) { if (_aceitando.GetValueOrDefault(de) <= 1) _aceitando.Remove(de); else _aceitando[de]--; }
+            TirarSeNaoSobrouLigacao(de);   // a entrada falhou e as ligações antigas já foram soltas: não fica na lista como se estivesse aqui
+        }
+    }
+
+    /// <summary>Conta o pedido no teto, se couber (o CreateAsync leva segundos: o pedido em andamento já conta). Sem vaga, diz qual ligação perdida da pessoa pode dar lugar.</summary>
+    bool ReservarVaga(string de, out PeerLink? perdida)
+    {
+        lock (_g)
+        {
+            perdida = null;
+            int dele = _links.Values.Count(l => l.PeerId == de) + _aceitando.GetValueOrDefault(de);
+            if (dele >= MaxPorPessoa || _links.Count + _aceitando.Values.Sum() >= MaxTotal) { perdida = PerdidaDe(de); return false; }
+            _aceitando[de] = _aceitando.GetValueOrDefault(de) + 1;
+            return true;
         }
     }
 
@@ -236,11 +276,73 @@ public sealed partial class AnfitriaoCinema : IDisposable
         lock (_g) return (_envios.Count, _envios.Values.Sum(x => x.Emissor?.BytesEnviados ?? 0));
     }
 
+    /// <summary>Há quanto tempo a ligação está sem conexão; nulo se está conectada. Com <c>_g</c>.</summary>
+    TimeSpan? SemConexaoHa(string sid, PeerLink l)
+    {
+        long agora = Environment.TickCount64;
+        if (l.Connected) { _ultimoBom[sid] = agora; _jaConectou.Add(sid); return null; }
+        return TimeSpan.FromMilliseconds(agora - _ultimoBom.GetValueOrDefault(sid, agora));
+    }
+
+    /// <summary>O tique de 5 s: solta as ligações sem conexão há mais de <see cref="TempoSemConectar"/>.</summary>
+    void SoltarPresas()
+    {
+        List<PeerLink> soltar;
+        lock (_g) soltar = _links.Where(kv => SemConexaoHa(kv.Key, kv.Value) >= TempoSemConectar).Select(kv => kv.Value).ToList();
+        foreach (var l in soltar)
+        {
+            Log.Info($"[filme] a ligação com {l.PeerNick} ficou {TempoSemConectar.TotalSeconds:0} s sem conexão; soltei para não ocupar vaga.");
+            Soltar(l);
+            TirarSeNaoSobrouLigacao(l.PeerId);
+        }
+    }
+
+    /// <summary>A ligação desta pessoa que pode dar lugar a um pedido novo dela (a perdida há mais tempo); nulo se todas estão vivas ou nascendo. Com <c>_g</c>.</summary>
+    PeerLink? PerdidaDe(string pessoa) => _links.Where(kv => kv.Value.PeerId == pessoa)
+        .Select(kv => (Link: kv.Value, Ha: SemConexaoHa(kv.Key, kv.Value)))
+        .Where(x => x.Ha != null && (_jaConectou.Contains(x.Link.SessionId) || x.Ha >= IdadeParaSoltarAoRepetir))
+        .OrderByDescending(x => x.Ha).Select(x => x.Link).FirstOrDefault();
+
+    /// <summary>Encerra uma ligação perdida e avisa o outro lado: quem só ficou sem rede não descobre sozinho e ficaria com a tela parada.</summary>
+    void Soltar(PeerLink l)
+    {
+        Fim(l.SessionId);
+        lock (_g) _soltas[l.SessionId] = (l.PeerId, 24);
+        AvisarSoltas();
+    }
+
+    /// <summary>
+    /// filme_parar das ligações soltas, a cada 5 s por 2 min enquanto a pessoa está na sala: quem ficou sem rede demora a sair da sala e um aviso só se perderia; quem já saiu recebe
+    /// quando voltar. A sessão que o outro app não tem mais é ignorada por ele.
+    /// </summary>
+    void AvisarSoltas()
+    {
+        lock (_g) if (_soltas.Count == 0) return;
+        var naSala = _amigos().ToHashSet();
+        var avisar = new List<(string Pessoa, string Sid)>();
+        lock (_g)
+            foreach (var (sid, (pessoa, faltam)) in _soltas.ToList())
+            {
+                if (!naSala.Contains(pessoa)) continue;
+                avisar.Add((pessoa, sid));
+                if (faltam <= 1) _soltas.Remove(sid); else _soltas[sid] = (pessoa, faltam - 1);
+            }
+        foreach (var (pessoa, sid) in avisar) _ = Enviar(pessoa, new JsonObject { ["tipo"] = "filme_parar", ["sessao"] = sid });
+    }
+
+    /// <summary>A pessoa sai da lista quando não tem nenhuma ligação nem pedido de entrada em preparo.</summary>
+    void TirarSeNaoSobrouLigacao(string pessoa) => _naThread(() =>
+    {
+        lock (_g) if (_aceitando.ContainsKey(pessoa) || _links.Values.Any(l => l.PeerId == pessoa)) return;
+        _sessao.AmigoSaiu(pessoa);
+    });
+
     void Fim(string sid)
     {
         PeerLink? l;
         lock (_g)
         {
+            _ultimoBom.Remove(sid); _jaConectou.Remove(sid);
             if (!_links.Remove(sid, out l)) return;
             if (_envios.Remove(l.Tunnel, out var e)) Task.Run(e.Dispose);
         }

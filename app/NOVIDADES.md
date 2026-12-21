@@ -4,6 +4,9 @@ frases curtas, sem causa técnica e sem nome de pessoa (o arquivo vai para o rep
 PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última versão); quem lança renomeia a seção para a versão.
 -->
 
+## 0.1.36 — 2026-12-21
+- Cinema com o seu celular passando o filme: quem teve o app fechado de repente várias vezes consegue entrar de novo, sem o aviso de que já tem gente demais.
+
 ## 0.1.35 — 2026-12-21
 - **Filme pela transmissão, assistindo:** se a conexão cair no meio do filme, o app volta sozinho. E a tela não fica mais preta quando a transmissão demora a chegar.
 - **Filme pela transmissão, transmitindo do celular:** o filme para de recomeçar a cada poucos segundos para quem assiste.

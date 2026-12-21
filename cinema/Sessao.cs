@@ -25,6 +25,8 @@ public sealed class Sessao : IDisposable
     /// (todos começam juntos) e para a espera do pulo (D4), mas não entram nos <see cref="Amigos"/> (não têm arquivo para ficar "pronto").
     /// </summary>
     public Func<IEnumerable<string>>? FluxoIds { get; set; }
+    /// <summary>Alguém assiste pela transmissão? O AnfitriaoCinema liga; só para o filme não começar sozinho sem ninguém (o FluxoIds, que também muda o pulo, fica sem uso no celular).</summary>
+    public Func<bool>? AlguemNoFluxo { get; set; }
 
     /// <summary>O estado atual (filme_estado), para quem começa a assistir pela transmissão com o filme já rolando.</summary>
     public JsonObject EstadoAtual() => Estado();
@@ -148,6 +150,7 @@ public sealed class Sessao : IDisposable
     void TalvezComecar()
     {
         if (!Aguardando || !TodosProntos) return;
+        if (Amigos.Count == 0 && AlguemNoFluxo?.Invoke() != true) return; // o último que faltava saiu: não começa sozinho sem ninguém; o ▶ de novo começa
         Aguardando = false;
         ComecouCom = Lista();
         Log.Info($"[filme] todos prontos ({ComecouCom}): começando.");
@@ -227,6 +230,7 @@ public sealed class Sessao : IDisposable
         TodosControlam = velha.TodosControlam;
         EsperarTodos = velha.EsperarTodos;
         FluxoIds = velha.FluxoIds;
+        AlguemNoFluxo = velha.AlguemNoFluxo;
         NomeNaSala = velha.NomeNaSala;
         foreach (var kv in velha._nomes) _nomes[kv.Key] = kv.Value;
         foreach (var kv in velha.Amigos) Amigos[kv.Key] = kv.Value;
