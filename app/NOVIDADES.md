@@ -4,6 +4,9 @@ frases curtas, sem causa técnica e sem nome de pessoa (o arquivo vai para o rep
 PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última versão); quem lança renomeia a seção para a versão.
 -->
 
+## 0.1.37 — 2026-12-21
+- Corrige o Cinema pela transmissão com o celular como anfitrião: em alguns vídeos o celular não respondia a quem pedia para assistir.
+
 ## 0.1.36 — 2026-12-21
 - Cinema com o seu celular passando o filme: quem teve o app fechado de repente várias vezes consegue entrar de novo, sem o aviso de que já tem gente demais.
 

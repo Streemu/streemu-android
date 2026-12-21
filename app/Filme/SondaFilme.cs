@@ -75,8 +75,20 @@ static class SondaFilme
         if (audios.Count > 0 && escolhida < 0) return Recusa("nenhuma faixa de áudio vai em cópia direta (" + string.Join(", ", audios.Select(x => x.NomeCodec == "" ? "?" : x.NomeCodec)) + ")");
         var csd = ParametrosAnnexB(fv);
         var info = Info(fv, nome, bytes, hevc, csd);
-        long quadroUs = fv.ContainsKey(MediaFormat.KeyFrameRate) && fv.GetInteger(MediaFormat.KeyFrameRate) > 0 ? 1_000_000L / fv.GetInteger(MediaFormat.KeyFrameRate) : 41_667;
+        float fps = TaxaDeQuadros(fv);
+        long quadroUs = fps > 0 ? (long)(1_000_000 / fps) : 41_667;
         return new FaixasDoFilme(info, v, hevc, csd, quadroUs, audios, escolhida);
+    }
+
+    /// <summary>A taxa de quadros do formato, ou 0. O extrator guarda como int ou como float conforme o arquivo e a versão do Android (no Android 17, mp4 do ffmpeg vem
+    /// float, e o GetInteger lançava "Float cannot be cast to Integer": a sonda caía e o celular anfitrião não respondia a quem pedia o filme pela transmissão).</summary>
+    static float TaxaDeQuadros(MediaFormat f)
+    {
+        if (!f.ContainsKey(MediaFormat.KeyFrameRate)) return 0;
+        try { return f.GetInteger(MediaFormat.KeyFrameRate); }
+        catch (Java.Lang.ClassCastException) { }
+        try { return f.GetFloat(MediaFormat.KeyFrameRate); }
+        catch (Java.Lang.ClassCastException) { return 0; }
     }
 
     /// <summary>

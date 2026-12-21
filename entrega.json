@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.36",
-  "versionCode": 37,
-  "notas": "- Anfitrião do celular solta a ligação de quem morreu sem derrubar a queda curta\n- Cinema: o anfitriao solta ligacoes que nao conectam e registra por que recusa um pedido",
+  "versao": "0.1.37",
+  "versionCode": 38,
+  "notas": "- Corrige a leitura da taxa de quadros na sonda do filme",
   "obrigatoria": false,
-  "privado": "64e8a15b1a20648b3f141cdcf31927548140348d"
+  "privado": "5808b7241ed13bec5807b8912f6a253f9d5f8167"
 }
