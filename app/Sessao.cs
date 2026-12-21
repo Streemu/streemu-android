@@ -35,6 +35,9 @@ static partial class Sessao
         EnvioArquivos.EnvioDeArquivos.Iniciar(c);
         Iniciada = true;
         _app = c.ApplicationContext;
+#if DEBUG && STREEMU_DEV
+        Sandbox.SandboxDev.Retomar(c);   // build DEV: se o sandbox estava ligado, o servidor dele vale desde o primeiro pedido
+#endif
         AguardandoAtualizacao = aguardarAtualizacao;
         OuvirTrocaDeRede(c);
         _prefs = c.GetSharedPreferences("streemu", FileCreationMode.Private)!;

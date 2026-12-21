@@ -12,3 +12,4 @@ LICENSE text eol=lf
 
 # copia exata do motor do Windows (scripts/sincronizar-motor.ps1): o hash e conferido em testes/Rede
 app/Insignias/motor/* -text
+*.sh text eol=lf

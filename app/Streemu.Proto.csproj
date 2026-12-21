@@ -23,6 +23,11 @@
     <ApplicationTitle>Streemu DEV</ApplicationTitle>
     <DefineConstants>$(DefineConstants);STREEMU_DEV</DefineConstants>
   </PropertyGroup>
+  <!-- Sandbox de DEV (app/Sandbox): só no Debug do pacote DEV o app aceita http em 127.0.0.1 (o servidor de teste chega por "adb reverse"). Release e pacote normal ficam com o arquivo de Resources/xml, sem http. -->
+  <ItemGroup Condition="'$(Configuration)' == 'Debug' And '$(ApplicationId)' == 'br.com.streemu.proto.spike'">
+    <AndroidResource Remove="Resources\xml\network_security_config.xml" />
+    <AndroidResource Include="Dev\xml\network_security_config.xml" Link="Resources\xml\network_security_config.xml" />
+  </ItemGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <AndroidKeyStore>true</AndroidKeyStore>
     <AndroidSigningKeyStore>$(STREEMU_ANDROID_KEYSTORE)</AndroidSigningKeyStore>

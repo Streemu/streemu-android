@@ -59,7 +59,7 @@ static class FicharioDoApp
         if (_arte != null) return;
         _app = c.ApplicationContext;
         try { if (_app!.GetSystemService(Context.ActivityService) is ActivityManager am) _memoriaDeBitmaps = Math.Clamp(am.MemoryClass * 1024 * 1024 / 8, 6 * 1024 * 1024, 24 * 1024 * 1024); } catch (Exception) { }
-        _arte = new ArteDeInsignias(System.IO.Path.Combine(_app!.CacheDir!.AbsolutePath, "insignias"));
+        _arte = new ArteDeInsignias(System.IO.Path.Combine(_app!.CacheDir!.AbsolutePath, "insignias"), BaseDaArte());
         _arquivoMeu = System.IO.Path.Combine(_app.FilesDir!.AbsolutePath, "fichario.json");
         // o disco fora da thread da tela (quem chama é o início do app); quando termina, a tela se redesenha com o que achou
         _ = Task.Run(() =>
@@ -77,6 +77,20 @@ static class FicharioDoApp
             catch (Exception) { /* arquivo velho ou torto: espera o servidor */ }
         });
     }
+
+#if DEBUG && STREEMU_DEV
+    /// <summary>Só no build DEV: no sandbox a arte vem do servidor de teste (que pode não servi-la), nunca do Worker de produção.</summary>
+    static string? BaseDaArte() => Sandbox.SandboxDev.BaseDasInsignias;
+
+    /// <summary>Só no build DEV: o sandbox trocou de servidor com o app já aberto; a arte passa a vir do novo endereço.</summary>
+    public static void SandboxTrocarArte()
+    {
+        if (_app == null) return;
+        _arte = new ArteDeInsignias(System.IO.Path.Combine(_app.CacheDir!.AbsolutePath, "insignias"), BaseDaArte());
+    }
+#else
+    static string? BaseDaArte() => null;
+#endif
 
     /// <summary>Esquece o que é da conta (sair da conta): o fichário não pode aparecer para a próxima pessoa que entrar neste celular.</summary>
     public static void Limpar()

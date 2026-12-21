@@ -1,0 +1,300 @@
+#if DEBUG && STREEMU_DEV
+using System.Diagnostics;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Android.Content;
+using Streemu.Net;
+using Streemu.Proto.Filme;
+using Streemu.Proto.Transmissao;
+using JsonSeguro = Streemu.Util.JsonSeguro;
+using LogApp = Streemu.Util.Log;
+using Logcat = Android.Util.Log;
+
+namespace Streemu.Proto.Sandbox;
+
+/// <summary>
+/// Sandbox de DEV: deixa um agente de IA testar o app sem nenhum humano (sem login por navegador, sem código, sem tocar na tela).
+/// Existe SÓ no build Debug do pacote DEV (<c>#if DEBUG &amp;&amp; STREEMU_DEV</c>: o Release e o pacote normal nem compilam isto, nem o receptor) e só responde ao shell do adb.
+/// <para>
+/// <b>Entrar</b> (<c>acao=entrar</c>, <c>--es contrato &lt;base64 de um JSON UTF-8&gt;</c>): o contrato é <c>{"v":1,"servidor","conta","apelido","dispositivo","segredo","grupo"}</c>
+/// (o que o scripts/sandbox.ps1 do repositório do Windows gera). O servidor do sandbox vira o servidor do app (conta, sala, relay/TURN e telemetria vão para ele),
+/// a sessão (dispositivo + segredo) é guardada como se o login tivesse terminado, a sala do grupo abre. As insígnias NÃO vão ao Worker de produção: no sandbox a arte vem do
+/// servidor de teste (e fica só o que o cache tem se ele não a serve). Se o aparelho já tinha uma conta, o conta.json dela é guardado e volta no <c>sair</c>.
+/// </para>
+/// <para>
+/// <b>Resultado</b>: uma linha <c>[sandbox] {json}</c> na tag <c>Sandbox</c> do logcat e o mesmo JSON em files/sandbox/ultimo.json (se passar de ~3,5 mil caracteres, o logcat leva só
+/// <c>{"id","ok","grande":true}</c> e o arquivo tem o resto). Todo resultado tem <c>id</c> (o <c>--es id</c> do pedido), <c>acao</c>, <c>ok</c> e, se falhou, <c>erro</c> (código) e <c>texto</c> (português).
+/// </para>
+/// </summary>
+static class SandboxDev
+{
+    public const string PacoteDev = "br.com.streemu.proto.spike";
+    public const string AcaoDoBroadcast = "br.com.streemu.sandbox.ACAO";
+    const string Tag = "Sandbox";
+
+    static readonly JsonSerializerOptions Opcoes = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    static readonly SemaphoreSlim _umDeCadaVez = new(1, 1);   // entrar, sair e trocar de grupo mexem na conta e na sala: não se atropelam
+    static string? _servidor;
+
+    /// <summary>De onde vem a arte das insígnias no sandbox (o servidor de teste); nulo fora do sandbox (o padrão do app).</summary>
+    public static string? BaseDasInsignias => _servidor;
+
+    static ArquivosDoSandbox Arquivos(Context c) => new(c.FilesDir!.AbsolutePath);
+
+    /// <summary>
+    /// Chamado no começo da Sessao.Iniciar: se o sandbox estava ligado E o conta.json ainda é do servidor dele, o servidor do sandbox vale desde o primeiro pedido.
+    /// Se a pessoa entrou de verdade por cima (outro servidor), o sandbox se desliga sozinho e a conta dela fica como está.
+    /// </summary>
+    public static void Retomar(Context c)
+    {
+        try
+        {
+            var arq = Arquivos(c);
+            var s = arq.ServidorLigadoValido(out bool desligou);
+            if (desligou) LogApp.Info("[sandbox] desligado sozinho: o login do aparelho passou a ser de outro servidor (a reserva velha ficou em conta.antes.descartada.json).");
+            if (s == null) return;
+            _servidor = s; RelayConfig.UrlSandbox = s;
+            LogApp.Info("[sandbox] ligado: " + s);
+        }
+        catch (Exception e) { LogApp.Info("[sandbox] config ilegível: " + e.Message); }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- entrada
+
+    public static async Task ReceberAsync(Context c, Intent i)
+    {
+        string id = i.GetStringExtra("id") ?? "", acao = i.GetStringExtra("acao") ?? "";
+        // o jeito curto de ligar e desligar: --es sandbox <base64>  ou  --es sandbox sair
+        if (acao.Length == 0 && i.GetStringExtra("sandbox") is { Length: > 0 } s) acao = s == "sair" ? "sair" : "entrar";
+        var relogio = Stopwatch.StartNew();
+        JsonObject r;
+        try { r = await ExecutarAsync(c, acao, i); }
+        catch (Exception e) { r = Falha("excecao", e.GetType().Name + ": " + e.Message); LogApp.Info("[sandbox] " + acao + " falhou: " + e); }
+        r["id"] = id; r["acao"] = acao; r["ms"] = relogio.ElapsedMilliseconds;
+        Emitir(c, r);
+    }
+
+    static async Task<JsonObject> ExecutarAsync(Context c, string acao, Intent i)
+    {
+        Sessao.Iniciar(c);   // idempotente; a cold start por broadcast não passa pela MainActivity
+        switch (acao)
+        {
+            case "ping": return Ok();
+            case "entrar": return await Exclusivo(() => EntrarAsync(c, i.GetStringExtra("contrato") ?? i.GetStringExtra("sandbox")));
+            case "sair": return await Exclusivo(() => SairAsync(c));
+            case "estado": return Estado();
+            case "grupo": return await Exclusivo(() => TrocarGrupoAsync(i.GetStringExtra("grupo")));
+            case "cinema_anfitriao": return await CinemaAnfitriaoAsync(c, i.GetStringExtra("arquivo"));
+            case "cinema_assistir": return await CinemaAssistirAsync(c, i.GetStringExtra("anfitriao"));
+            case "cinema_tocar" or "cinema_pausar" or "cinema_pular" or "cinema_sair": return ComandoDeCinema(acao, i.GetIntExtra("s", 0));
+            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: ping, entrar, sair, estado, grupo, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair.");
+            default: return Falha("acao_desconhecida", "Não existe a ação '" + acao + "'.");
+        }
+    }
+
+    static async Task<JsonObject> Exclusivo(Func<Task<JsonObject>> f)
+    {
+        await _umDeCadaVez.WaitAsync();
+        try { return await f(); }
+        finally { _umDeCadaVez.Release(); }
+    }
+
+    static JsonObject Ok() => new() { ["ok"] = true };
+    static JsonObject Falha(string erro, string texto) => new() { ["ok"] = false, ["erro"] = erro, ["texto"] = texto };
+
+    static void Emitir(Context c, JsonObject r)
+    {
+        string texto = r.ToJsonString(Opcoes);
+        try { File.WriteAllText(Path.Combine(Arquivos(c).Pasta, "ultimo.json"), texto); } catch (Exception) { }
+        // o logcat corta em ~4 mil bytes: resposta grande leva só o aviso e o arquivo guarda o resto
+        string linha = texto.Length <= 3500 ? texto : new JsonObject { ["id"] = r["id"]?.DeepClone(), ["acao"] = r["acao"]?.DeepClone(), ["ok"] = r["ok"]?.DeepClone(), ["grande"] = true, ["arquivo"] = "files/sandbox/ultimo.json" }.ToJsonString(Opcoes);
+        Logcat.Info(Tag, "[sandbox] " + linha);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- entrar e sair
+
+    static async Task<JsonObject> EntrarAsync(Context c, string? contratoB64)
+    {
+        if (string.IsNullOrWhiteSpace(contratoB64)) return Falha("sem_contrato", "Faltou --es contrato <base64 do JSON>.");
+        JsonObject? j;
+        try { j = JsonNode.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(contratoB64.Trim()))) as JsonObject; }
+        catch (Exception e) when (e is FormatException or JsonException) { return Falha("contrato_invalido", "O contrato não é base64 de um JSON UTF-8 (" + e.Message + ")."); }
+        if (j == null || JsonSeguro.Inteiro(j["v"]) != 1) return Falha("contrato_invalido", "O contrato precisa ter \"v\":1.");
+        string? servidor = JsonSeguro.Texto(j["servidor"])?.TrimEnd('/'), dispositivo = JsonSeguro.Texto(j["dispositivo"]), segredo = JsonSeguro.Texto(j["segredo"]);
+        if (servidor == null || !(servidor.StartsWith("http://") || servidor.StartsWith("https://")) || dispositivo == null || segredo == null)
+            return Falha("contrato_invalido", "O contrato precisa de servidor (http...), dispositivo e segredo.");
+        string? conta = JsonSeguro.Texto(j["conta"]), apelido = JsonSeguro.Texto(j["apelido"]), grupo = JsonSeguro.Texto(j["grupo"]);
+
+        // a conta que o aparelho já tinha fica guardada ANTES de qualquer troca (reserva com fsync, depois o marcador); ver ArquivosDoSandbox
+        var arq = Arquivos(c);
+        if (arq.ServidorLigadoValido(out bool desligou) == null)
+        {
+            _servidor = null; RelayConfig.UrlSandbox = null;
+            if (desligou) LogApp.Info("[sandbox] estava desligado sozinho: o login do aparelho é de outro servidor; a conta dele fica como está.");
+        }
+        var preparo = arq.Preparar(new JsonObject { ["servidor"] = servidor, ["conta"] = conta, ["apelido"] = apelido, ["grupo"] = grupo });
+
+        Sessao.SandboxFecharSala();
+        string? servidorAntes = _servidor;
+        _servidor = servidor; RelayConfig.UrlSandbox = servidor;
+        var (ok, erro) = await Sessao.Conta.EntrarComSessaoDeTesteAsync(servidor, conta, dispositivo, segredo);
+        if (!ok)
+        {
+            _servidor = servidorAntes; RelayConfig.UrlSandbox = servidorAntes;
+            arq.Desfazer(preparo);
+            if (Sessao.Conta.TemConta) Sessao.AbrirSala(null);
+            return Falha("entrar_falhou", erro ?? "o servidor de teste não aceitou a sessão");
+        }
+        Sessao.SandboxLimparDaConta();
+        Insignias.FicharioDoApp.SandboxTrocarArte();
+        // conta sem nome: o apelido do contrato (o servidor de teste pode não ter dado nome ao criar a conta)
+        if (Sessao.Conta.Nome == null && apelido is { Length: > 0 })
+        {
+            try { await Sessao.Conta.MudarNomeAsync(apelido); } catch (Exception e) { LogApp.Info("[sandbox] nome: " + e.Message); }
+        }
+        Sessao.NomeOferecido();   // o diálogo "Escolha seu nome" é interface: não pode atrapalhar o teste
+        Sessao.AbrirSala(string.IsNullOrEmpty(grupo) ? null : grupo);
+        Sessao.Avisar();
+        bool conectou = await EsperarSalaAsync(10_000);
+        var r = Estado();
+        r["grupo_pedido"] = grupo;
+        if (!conectou) { r["ok"] = false; r["erro"] = "sala_nao_conectou"; r["texto"] = "A sessão entrou, mas a sala do grupo não conectou em 10 s (veja sala.status)."; }
+        return r;
+    }
+
+    static async Task<JsonObject> SairAsync(Context c)
+    {
+        var arq = Arquivos(c);
+        // sem marcador o sandbox não estava ligado: não se toca na conta (é a de verdade)
+        if (!arq.Ligado) { var n = Ok(); n["texto"] = "sandbox não estava ligado"; n["estava_ligado"] = false; n["tem_conta"] = Sessao.Conta.TemConta; return n; }
+        Sessao.SandboxFecharSala();
+        var saida = arq.Sair();
+        _servidor = null; RelayConfig.UrlSandbox = null;
+        await Sessao.Conta.RecarregarDoDiscoAsync();
+        Sessao.SandboxLimparDaConta();
+        Insignias.FicharioDoApp.SandboxTrocarArte();
+        if (Sessao.Conta.TemConta) Sessao.AbrirSala(null);
+        Sessao.Avisar();
+        var r = Ok();
+        r["estava_ligado"] = saida != ArquivosDoSandbox.Saida.NaoEstavaLigado;
+        r["conta_anterior_restaurada"] = saida == ArquivosDoSandbox.Saida.Restaurou;
+        if (saida == ArquivosDoSandbox.Saida.DesligouSozinho) r["texto"] = "o login do aparelho já era de outro servidor: o sandbox se desligou e a conta dele não foi tocada";
+        r["tem_conta"] = Sessao.Conta.TemConta;
+        return r;
+    }
+
+    static async Task<bool> EsperarSalaAsync(int ms)
+    {
+        var fim = Environment.TickCount64 + ms;
+        while (Environment.TickCount64 < fim)
+        {
+            if (Sessao.Sala is { Connected: true }) return true;
+            await Task.Delay(150);
+        }
+        return Sessao.Sala is { Connected: true };
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- estado e grupo
+
+    static JsonObject Estado()
+    {
+        var r = Ok();
+        var conta = Sessao.Conta;
+        r["sandbox"] = _servidor != null;
+        r["servidor"] = conta.Servidor;
+        r["conta"] = new JsonObject
+        {
+            ["tem"] = conta.TemConta, ["id"] = conta.ContaId, ["nome"] = conta.Nome,
+            ["grupos"] = new JsonArray(conta.Grupos.Select(g => (JsonNode)new JsonObject { ["id"] = g.Id, ["nome"] = g.Nome }).ToArray()),
+        };
+        r["sala"] = Sessao.SandboxSala();
+        var filme = FilmeActivity.SandboxAtual();
+        var cinema = new JsonObject { ["filme"] = filme?.SandboxEstado() ?? new JsonObject { ["aberto"] = false } };
+        var anuncios = new JsonArray();
+        foreach (var a in CinemaSala.Anuncios())
+            anuncios.Add((JsonNode)new JsonObject
+            {
+                ["de"] = JsonSeguro.Texto(a["de"]), ["anfitriao"] = JsonSeguro.Texto(a["anfitriao"]), ["nome"] = JsonSeguro.Texto(a["nome"]),
+                ["estado"] = JsonSeguro.Texto(a["estado"]), ["pos"] = JsonSeguro.Numero(a["pos"]) is double p && double.IsFinite(p) ? Math.Round(p, 2) : null,
+                ["stream"] = a["stream"]?.DeepClone(), ["pessoas"] = a["pessoas"]?.DeepClone(),
+            });
+        cinema["anuncios"] = anuncios;
+        r["cinema"] = cinema;
+        r["live"] = new JsonObject { ["transmitindo"] = ServicoTransmissao.AoVivo };
+        return r;
+    }
+
+    static async Task<JsonObject> TrocarGrupoAsync(string? grupo)
+    {
+        if (string.IsNullOrEmpty(grupo)) return Falha("sem_grupo", "Faltou --es grupo <id>.");
+        if (!Sessao.Conta.TemConta) return Falha("sem_conta", "Nenhuma conta: use entrar antes.");
+        if (Sessao.Conta.Grupos.All(g => g.Id != grupo))
+            return Falha("grupo_desconhecido", "A conta não está no grupo " + grupo + ". Grupos dela: " + string.Join(", ", Sessao.Conta.Grupos.Select(g => g.Id)));
+        Sessao.AbrirSala(grupo);
+        bool conectou = await EsperarSalaAsync(10_000);
+        var r = Estado();
+        if (!conectou) { r["ok"] = false; r["erro"] = "sala_nao_conectou"; r["texto"] = "A sala do grupo não conectou em 10 s (veja sala.status)."; }
+        return r;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- cinema
+
+    static async Task<JsonObject> CinemaAnfitriaoAsync(Context c, string? arquivo)
+    {
+        if (string.IsNullOrEmpty(arquivo)) return Falha("sem_arquivo", "Faltou --es arquivo <caminho dentro do aparelho>. O app só lê a própria pasta (use o subcomando 'arquivo' do script).");
+        if (Sessao.Sala is not { Connected: true }) return Falha("sem_sala", "A sala do grupo não está conectada.");
+        if (FilmeActivity.AnfitriaoAberto) return Falha("ja_anfitriao", "Já há uma sessão de Cinema como anfitrião neste aparelho (cinema_sair).");
+        string id;
+        try
+        {
+            using var fs = new FileStream(arquivo, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+            id = Streemu.Filme.Identidade.De(fs);
+        }
+        catch (Exception e) { return Falha("arquivo_ilegivel", "Não consegui ler " + arquivo + ": " + e.Message); }
+        string nome = Path.GetFileName(arquivo), titulo = Path.GetFileNameWithoutExtension(nome), ext = Path.GetExtension(nome);
+        var uri = Android.Net.Uri.FromFile(new Java.IO.File(arquivo))!;
+        try { if (!FilmeActivity.SandboxAbrirComoAnfitriao(c, uri, id, titulo.Length > 0 ? titulo : nome, ext)) return Falha("ja_anfitriao", "Já há uma sessão de Cinema como anfitrião."); }
+        catch (Exception e) { return Falha("nao_abriu", "O Android não deixou abrir a tela do filme: " + e.Message); }
+        return await EsperarFilmeAsync(20_000);
+    }
+
+    static async Task<JsonObject> CinemaAssistirAsync(Context c, string? anfitriao)
+    {
+        if (Sessao.Sala is not { Connected: true }) return Falha("sem_sala", "A sala do grupo não está conectada.");
+        if (FilmeActivity.SandboxAtual() != null) return Falha("filme_aberto", "Já há uma tela de filme aberta (cinema_sair).");
+        var anuncios = CinemaSala.Anuncios();
+        var alvo = anuncios.FirstOrDefault(a => anfitriao == null || JsonSeguro.Texto(a["de"]) == anfitriao
+            || string.Equals(JsonSeguro.Texto(a["anfitriao"]), anfitriao, StringComparison.OrdinalIgnoreCase));
+        if (alvo == null) return Falha("sem_sessao", anuncios.Count == 0 ? "Nenhuma sessão de Cinema aberta no grupo." : "Nenhuma sessão desse anfitrião (veja cinema.anuncios no estado).");
+        try { c.StartActivity(FilmeActivity.IntentDeTransmissao(c, alvo).AddFlags(ActivityFlags.NewTask)); }
+        catch (Exception e) { return Falha("nao_abriu", "O Android não deixou abrir a tela do filme: " + e.Message); }
+        return await EsperarFilmeAsync(25_000);
+    }
+
+    /// <summary>Espera a tela do filme abrir a sessão (ou dizer por que não abriu) e devolve o estado.</summary>
+    static async Task<JsonObject> EsperarFilmeAsync(int ms)
+    {
+        var fim = Environment.TickCount64 + ms;
+        while (Environment.TickCount64 < fim)
+        {
+            if (FilmeActivity.SandboxAtual()?.SandboxEstado() is { } e && e["sessao"]?.GetValue<bool>() == true) break;
+            await Task.Delay(200);
+        }
+        var r = Estado();
+        bool sessao = r["cinema"]?["filme"]?["sessao"]?.GetValue<bool>() == true;
+        if (!sessao) { r["ok"] = false; r["erro"] = "filme_sem_sessao"; r["texto"] = "A tela do filme abriu mas a sessão não começou em " + ms / 1000 + " s (veja cinema.filme.fase)."; }
+        return r;
+    }
+
+    static JsonObject ComandoDeCinema(string acao, int segundos)
+    {
+        var tela = FilmeActivity.SandboxAtual();
+        if (tela == null) return Falha("sem_filme", "Nenhuma tela de filme aberta.");
+        if (acao == "cinema_sair") { tela.SandboxFechar(); return Ok(); }
+        if (tela.SandboxComando(acao, segundos) is { } motivo) return Falha("comando_recusado", motivo);
+        return Ok();
+    }
+}
+#endif

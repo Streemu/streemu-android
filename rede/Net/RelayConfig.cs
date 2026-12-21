@@ -26,6 +26,11 @@ public static class RelayConfig
     /// </summary>
     public static bool ModoTeste { get; set; } = Environment.GetEnvironmentVariable("STREEMU_TEST_DIR") != null;
 
+#if DEBUG
+    /// <summary>Só Debug: o servidor do sandbox de DEV do Android (app/Sandbox). Vale acima de tudo, para o relay/TURN ir ao mesmo servidor da conta. Nulo fora do sandbox.</summary>
+    public static string? UrlSandbox { get; set; }
+#endif
+
     public sealed record Settings(string Url, string Source);
     public sealed record Credentials(IPEndPoint Server, string Username, string Password);
 
@@ -45,6 +50,9 @@ public static class RelayConfig
     /// Fora de teste nunca devolve nulo. <paramref name="urlSalva"/> é o endereço salvo no app (no Windows, <c>AppState.RelayUrl</c>).</summary>
     public static Settings? Load(string? urlSalva)
     {
+#if DEBUG
+        if (UrlSandbox != null) return new(UrlSandbox, "sandbox de dev");
+#endif
         if (ModoTeste)
         {
             string? t = Environment.GetEnvironmentVariable("STREEMU_ROOM_URL") ?? Environment.GetEnvironmentVariable("STREEMU_ATUALIZACAO_URL");
