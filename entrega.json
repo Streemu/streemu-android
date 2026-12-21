@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.32",
-  "versionCode": 33,
-  "notas": "- Libera a entrega 0.1.32: comentário barrado pela trava e Novidades\n- Mostra \"Assistir pela transmissão\" assim que o amigo liga o filme\n- Espera as threads do decodificador em toda saída da tela\n- Solta o decodificador antes de a tela sumir e firma a minitela\n- Mantém um player só por vez e destaca a cor escolhida no fichário\n- Ajusta o fichario apos a revisao: cancelamento, memoria, vistas e _meu\n- Remove o icone alternativo do app\n- Adiciona mimos so do celular: carta que responde a inclinacao, capas do fichario e icone alternativo\n- Adiciona a minitela (Picture-in-Picture) ao sair do app com uma live tocando\n- Pseudonimiza o apelido dos amigos na telemetria do Android\n- Adiciona revelacao das insignias novas, destaque, moldura, personalizar o fichario e arte em alta no Android\n- Adiciona vistas, destaque, moldura, visual do fichario e leitor de pacote na rede\n- Segura o ultimo quadro e evita piscada quando a rede falha ao assistir\n- Manda o pc (hash do ANDROID_ID) no login e na renovacao da conta\n- Trata taxa_espectador no Android: teto de FPS pelo menor monitor",
+  "versao": "0.1.33",
+  "versionCode": 34,
+  "notas": "- Da graca ao cancelamento do download compartilhado do pacote\n- Junta os pedidos do mesmo pacote em um download so\n- Cancela a fila das molduras quando a ultima vista da chave sai\n- Registra a versão da WebView no perfil da telemetria\n- Acerta a carta grande com moldura apos a revisao\n- Mostra a moldura na insignia grande sem o motor\n- Acerta a fila das miniaturas com moldura apos a revisao\n- Mostra a insígnia com moldura também no Início\n- Mostra a insignia com moldura nas miniaturas do fichario\n- Deixa a inclinação pelo dedo mais sensível no celular\n- Acertos da revisão: prazo no download, live com a insígnia aberta, troca de conta e filas\n- Acerta os ícones das barras com a insígnia aberta no tema claro\n- Pede a WebView 120 para o motor das insígnias\n- Desenha a insígnia menor na página para caber no limite de camadas da WebView\n- Corrige o carregamento do motor e o centro da insígnia parada",
   "obrigatoria": false,
-  "privado": "720ab89ca16c95c33d16b8bfe9ce624c51a85ec7"
+  "privado": "2e5f13dd3ec723fe462298fed674b2cf12bb34c8"
 }

@@ -123,7 +123,7 @@ static partial class Telas
         img.ImportantForAccessibility = ImportantForAccessibility.No;
         moldura.AddView(img, new FrameLayout.LayoutParams(Tema.Cheio, Tema.Cheio));
         celula.AddView(moldura, Tema.Lp(lado, lado * 7 / 5));
-        FicharioDoApp.Mostrar(img, id, f, lado);
+        FicharioDoApp.Mostrar(img, id, f, lado, comMoldura: true);
         if (id == f.EmUso)
         {
             var selo = Tema.Selo(c, "EM USO", Tema.Destaque);
@@ -158,7 +158,7 @@ static partial class Telas
             img.SetScaleType(ImageView.ScaleType.FitCenter);
             moldura.AddView(img, new FrameLayout.LayoutParams(Tema.Cheio, Tema.Cheio));
             linha.AddView(moldura, Tema.Lp(Tema.Dp(c, 48), Tema.Dp(c, 67)));
-            FicharioDoApp.Mostrar(img, uso, f, Tema.Dp(c, 48));
+            FicharioDoApp.Mostrar(img, uso, f, Tema.Dp(c, 48), comMoldura: true);
             moldura.ContentDescription = "Insígnia em uso: " + (FicharioDoApp.Da(uso)?.Nome ?? "");
         }
         var textos = Tema.Coluna(c);

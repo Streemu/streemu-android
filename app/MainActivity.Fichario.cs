@@ -20,6 +20,21 @@ public partial class MainActivity
         FicharioDoApp.AtualizarMeu();
     }
 
+    DateTime _inicioPediuOFichario = DateTime.MinValue;
+    string? _inicioPediuDe;   // a conta do último pedido: quem entra com outra não espera os 5 minutos
+
+    /// <summary>
+    /// O Início abriu: pede o fichário da própria conta (a chave insignias07 e o nível), no máximo a cada 5 minutos e só com conta; o redesenho do Início não passa por aqui (só a entrada na aba).
+    /// </summary>
+    void PedirOFicharioDoInicio()
+    {
+        if (!Sessao.Conta.TemConta || (_inicioPediuDe == Sessao.Conta.ContaId && DateTime.UtcNow - _inicioPediuOFichario < TimeSpan.FromMinutes(5))) return;
+        FicharioDoApp.Garantir(this);
+        FicharioDoApp.AoTerNovas = AoTerInsigniasNovas;
+        FicharioDoApp.AtualizarMeu();
+        if (FicharioDoApp.Carregando) { _inicioPediuOFichario = DateTime.UtcNow; _inicioPediuDe = Sessao.Conta.ContaId; }   // com live o pedido não sai: não conta
+    }
+
     bool _revelando;
     IReadOnlyList<string>? _novasGuardadas;   // chegaram com a tela em segundo plano: a revelação espera a Activity voltar
 
@@ -58,7 +73,27 @@ public partial class MainActivity
     {
         var dono = _ficharioDe == null ? FicharioDoApp.Meu : FicharioDoApp.Amigo;
         if (dono == null) return;
-        CartaGrande.Mostrar(this, id, dono, propria: _ficharioDe == null, EscolherInsignia, AlternarDestaque, FicharioDoApp.DefinirMolduraAsync);
+        CartaGrande.Mostrar(this, id, dono, propria: _ficharioDe == null, EscolherInsignia, AlternarDestaque, FicharioDoApp.DefinirMolduraAsync, contaDoAmigo: _ficharioDe);
+    }
+
+    /// <summary>
+    /// A insígnia grande de quem aparece no Início ou no Grupos: a minha (<paramref name="conta"/> nula ou a minha, com as ações de usar, destacar e moldura) ou a de um amigo (só ver; o nível dela vem do <c>vis</c> da sala, o resto fica vazio).
+    /// Ex.: <c>AbrirInsigniaDe("mumu-pipoca", "c-abc123def456")</c>
+    /// </summary>
+    internal void AbrirInsigniaDe(string id, string? conta)
+    {
+        FicharioDoApp.Garantir(this);
+        if (!FicharioDoApp.Liberado) return;
+        if (conta == null || conta == Sessao.Conta.ContaId)
+        {
+            if (FicharioDoApp.Meu is { } meu) CartaGrande.Mostrar(this, id, meu, propria: true, EscolherInsignia, AlternarDestaque, FicharioDoApp.DefinirMolduraAsync);
+            return;
+        }
+        var nivel = Sessao.Sala?.Find(conta)?.Visual?.Nivel ?? Sessao.Sala?.Ausentes.FirstOrDefault(a => a.Id == conta)?.Visual?.Nivel;
+        var niveis = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (nivel is > 0) niveis[id] = nivel.Value;
+        var dono = new Streemu.Net.FicharioDaConta(Array.Empty<string>(), null, 0, null, 0, niveis, new Dictionary<string, string>());
+        CartaGrande.Mostrar(this, id, dono, propria: false, EscolherInsignia, contaDoAmigo: conta);
     }
 
     /// <summary>"Usar como insígnia" (ou "Tirar"): o servidor só aceita insígnia que a conta tem. Falha vira o aviso curto com o motivo; a tela segue como estava.</summary>

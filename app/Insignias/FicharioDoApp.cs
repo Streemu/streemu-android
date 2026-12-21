@@ -51,7 +51,7 @@ static class FicharioDoApp
     public static CatalogoDeInsignias? Catalogo => _arte?.Catalogo;
 
     /// <summary>Transmitindo ou assistindo (a minitela deixa abrir o fichário com a live tocando): o pacote de até 4 MB e a montagem das camadas ficam para depois.</summary>
-    static bool EmLive => ServicoTransmissao.AoVivo || PlayerActivity.Aberto;
+    internal static bool EmLive => ServicoTransmissao.AoVivo || ServicoTransmissao.Preparando || PlayerActivity.Aberto;
 
     /// <summary>Idempotente: prepara o cache e lê o último fichário do disco. Chamar antes de usar o resto.</summary>
     public static void Garantir(Context c)
@@ -320,13 +320,48 @@ static class FicharioDoApp
     /// Põe a miniatura da insígnia no <paramref name="vista"/>: na hora, se já está decodificada; senão decodifica (do disco) ou baixa em segundo plano e põe quando chega.
     /// Decodifica em até <paramref name="larguraPx"/> de largura (inSampleSize). <paramref name="aoAparecer"/> roda na thread da tela quando a imagem entrou no <paramref name="vista"/>. Sem arte ainda, deixa o fundo do <paramref name="vista"/> (o cartão) à mostra.
     /// </summary>
-    public static void Mostrar(ImageView vista, string id, FicharioDaConta dono, int larguraPx, Action? aoAparecer = null)
+    public static void Mostrar(ImageView vista, string id, FicharioDaConta dono, int larguraPx, Action? aoAparecer = null, bool comMoldura = false, bool soDoCache = false)
     {
         vista.SetImageDrawable(null);
         if (_arte == null || Da(id) is not { MiniaturaSha: { } sha } insignia) return;
         var chave = sha; // só o sha: um tamanho diferente aproveita o bitmap já decodificado (o ImageView ajusta), em vez de decodificar de novo
         vista.Tag = new Java.Lang.String(chave);
+        if (aoAparecer != null) { var uma = aoAparecer; bool avisou = false; aoAparecer = () => { if (!avisou) { avisou = true; uma(); } }; } // a arte simples e a com moldura chegam em tempos diferentes: quem espera é avisado uma vez
+        string? chaveMoldura = null; int alvoMoldura = 0;
+        if (comMoldura && insignia.PacoteSha is { } shaPacote)
+        {
+            alvoMoldura = Math.Clamp((larguraPx + 39) / 40 * 40, 120, 360);
+            chaveMoldura = "m:" + shaPacote + ":" + alvoMoldura;
+            // já composta nesta sessão: entra na hora, sem passar pela arte simples
+            if (Lembrado(chaveMoldura) is { } comBorda) { vista.Tag = new Java.Lang.String(chaveMoldura); vista.SetImageBitmap(comBorda); aoAparecer?.Invoke(); return; }
+        }
+        // soDoCache (a carta grande e a revelação): moldura só se já estiver composta no disco; nem baixa nem compõe, e a arte simples só entra se não houver moldura (sem troca no meio)
+        if (soDoCache && chaveMoldura != null && ArquivoDaMoldura(insignia.PacoteSha!, alvoMoldura) is { } composta && File.Exists(composta))
+        {
+            var etiquetaSimples = chave; var chaveM = chaveMoldura; int alvoM = alvoMoldura;
+            _ = Task.Run(async () =>
+            {
+                Bitmap? comBorda = null;
+                await _decodificando.WaitAsync();
+                try { comBorda = Decodificar(composta, alvoM); } catch (Exception) { } finally { _decodificando.Release(); }
+                if (comBorda == null) { vista.Post(() => { if (vista.Tag?.ToString() == etiquetaSimples) MostrarSimples(vista, insignia, dono, larguraPx, chave, aoAparecer); }); return; }
+                Lembrar(chaveM, comBorda);
+                vista.Post(() => { if (vista.Tag?.ToString() != etiquetaSimples) return; vista.Tag = new Java.Lang.String(chaveM); vista.SetImageBitmap(comBorda); aoAparecer?.Invoke(); });
+            });
+            return;
+        }
+        if (chaveMoldura != null && !soDoCache) MostrarComMoldura(vista, id, dono, chave, chaveMoldura, alvoMoldura, aoAparecer);
+        MostrarSimples(vista, insignia, dono, larguraPx, chave, aoAparecer);
+    }
+
+    static string? ArquivoDaMoldura(string shaPacote, int alvo) => _app == null ? null : System.IO.Path.Combine(_app.CacheDir!.AbsolutePath, "insignias-molduras", shaPacote[..16] + "-" + alvo + ".webp");
+
+    /// <summary>A arte simples da miniatura (240 px, a do catálogo): da memória, do disco ou baixada.</summary>
+    static void MostrarSimples(ImageView vista, InsigniaDoCatalogo insignia, FicharioDaConta dono, int larguraPx, string chave, Action? aoAparecer)
+    {
+        if (_arte == null) return;
         if (Lembrado(chave) is { } pronto) { vista.SetImageBitmap(pronto); aoAparecer?.Invoke(); return; }
+        var id = insignia.Id;
         var bilhete = dono.Bilhetes.GetValueOrDefault(id);
         bool semRede = ServicoTransmissao.AoVivo;
         _ = Task.Run(async () =>
@@ -352,46 +387,290 @@ static class FicharioDoApp
         });
     }
 
+    static readonly SemaphoreSlim _molduras = new(1, 1);
+    const int MiniaturasComMolduraNoDisco = 120;
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _semMoldura = new(StringComparer.Ordinal); // pacotes que não trazem moldura (nesta sessão): não baixa nem compõe de novo
+    static readonly Dictionary<string, GrupoDaMoldura> _esperando = new(StringComparer.Ordinal); // a composição em curso de cada chave e quem a espera (a mesma insígnia em duas telas compõe uma vez só)
+    static readonly TimeSpan GracaDaSaida = TimeSpan.FromSeconds(3); // a rotação tira a vista velha antes de pôr a nova: o download em curso não pode morrer nesse intervalo
+
+    sealed class GrupoDaMoldura
+    {
+        public VistasDaFila Fila { get; } = new();
+        public List<EsperaDaMoldura> Itens { get; } = new();
+    }
+    static int _grandesEmCurso;
+    static readonly object _travaGrade = new();
+    static CancellationTokenSource _grade = new();
+
+    sealed class EsperaDaMoldura
+    {
+        public EsperaDaMoldura(ImageView vista, string etiqueta, Action? aoAparecer, int numero) { Vista = vista; Etiqueta = etiqueta; AoAparecer = aoAparecer; Numero = numero; }
+        public ImageView Vista { get; }
+        public string Etiqueta { get; }
+        public Action? AoAparecer { get; }
+        public int Numero { get; }
+    }
+
+    /// <summary>
+    /// A miniatura com a moldura (<see cref="MolduraParada"/>): do disco se já foi composta (uma imagem pequena por insígnia e tamanho), senão do pacote (do disco ou baixado, uma insígnia por vez), composta fora da thread da tela
+    /// e guardada. Troca a arte simples quando fica pronta; sem pacote, sem moldura nele ou com qualquer falha, a arte simples continua (e com live ou transmissão só vale o que já está no disco).
+    /// </summary>
+    static void MostrarComMoldura(ImageView vista, string id, FicharioDaConta dono, string etiqueta, string chave, int alvo, Action? aoAparecer)
+    {
+        if (_app == null || Da(id) is not { PacoteSha: { } sha } || _semMoldura.ContainsKey(sha)) return;
+        var arquivo = ArquivoDaMoldura(sha, alvo)!;
+        var conta = ReferenceEquals(dono, Amigo) ? AmigoId : null; // o fichário de um amigo: o bilhete do pacote vem dele
+        var bilhete = dono.Bilhetes.GetValueOrDefault(id);
+        // todas as vistas da mesma chave (destaque e grade, ou a tela recriada ao girar) dividem UM grupo, e portanto o mesmo cancelamento: o trabalho só é cancelado quando a última sai
+        GrupoDaMoldura grupo; EsperaDaMoldura espera; bool primeiro;
+        lock (_esperando)
+        {
+            primeiro = !_esperando.TryGetValue(chave, out var existente) || existente.Fila.Cancelar.IsCancellationRequested;
+            grupo = primeiro ? (_esperando[chave] = new GrupoDaMoldura()) : existente!;
+            int numero = grupo.Fila.Entrar(out _);
+            espera = new EsperaDaMoldura(vista, etiqueta, aoAparecer, numero);
+            grupo.Itens.Add(espera);
+        }
+        vista.ViewDetachedFromWindow += (_, _) => grupo.Fila.Sair(espera.Numero, GracaDaSaida);
+        if (!primeiro) return;
+        var saiu = grupo.Fila.Cancelar;
+        _ = Task.Run(async () =>
+        {
+            Bitmap? bmp = null;
+            try
+            {
+                bmp = await LerOuComporMolduraAsync(id, conta, bilhete, chave, arquivo, alvo, saiu);
+                if (bmp != null) Lembrar(chave, bmp);
+            }
+            catch (Exception e) { LogApp.Info("[insignias] miniatura com moldura: " + e.GetType().Name); }
+            finally
+            {
+                List<EsperaDaMoldura> quem;
+                lock (_esperando) { quem = grupo.Itens.ToList(); if (_esperando.TryGetValue(chave, out var atual) && ReferenceEquals(atual, grupo)) _esperando.Remove(chave); }
+                if (bmp != null)
+                    foreach (var q in quem)
+                    {
+                        var pronto = bmp; var q2 = q;
+                        q.Vista.Post(() =>
+                        {
+                            var tag = q2.Vista.Tag?.ToString();
+                            if (tag != q2.Etiqueta && tag != chave) return; // o ImageView já é de outra insígnia (ou da carta grande)
+                            q2.Vista.Tag = new Java.Lang.String(chave);
+                            q2.Vista.SetImageBitmap(pronto);
+                            q2.AoAparecer?.Invoke();
+                        });
+                    }
+            }
+        });
+    }
+
+    static async Task<Bitmap?> LerOuComporMolduraAsync(string id, string? conta, string? bilhete, string chave, string arquivo, int alvo, CancellationTokenSource saiu)
+    {
+        var sha = Da(id)?.PacoteSha;
+        if (sha == null) return null;
+        Bitmap? DoDisco()
+        {
+            if (!File.Exists(arquivo)) return null;
+            var b = Decodificar(arquivo, alvo);
+            if (b != null) { try { File.SetLastWriteTimeUtc(arquivo, DateTime.UtcNow); } catch (Exception) { } } // a limpeza tira o que ficou sem uso, não o mais antigo de criar
+            return b;
+        }
+        await _decodificando.WaitAsync();
+        try { if (DoDisco() is { } lido) return lido; } finally { _decodificando.Release(); }
+        if (EmLive) return null; // com live só o que já está composto: nada de baixar nem compor
+        try
+        {
+            await _molduras.WaitAsync(saiu.Token);
+            try
+            {
+                // quem esperou na fila pode encontrar o trabalho pronto
+                if (Lembrado(chave) is { } feito) return feito;
+                await _decodificando.WaitAsync();
+                try { if (DoDisco() is { } lido) return lido; } finally { _decodificando.Release(); }
+                PacoteDeInsignia? pacote = null;
+                // a carta grande aberta tem a vez: a grade espera (e o download que ela já fazia é cancelado pela grande)
+                while (pacote == null)
+                {
+                    while (Volatile.Read(ref _grandesEmCurso) > 0) await Task.Delay(250, saiu.Token);
+                    CancellationTokenSource vez;
+                    lock (_travaGrade) vez = _grade;
+                    using var junto = CancellationTokenSource.CreateLinkedTokenSource(saiu.Token, vez.Token);
+                    try { pacote = await PacoteAsync(id, conta, junto.Token, bilhete, semConsulta: true); }
+                    catch (OperationCanceledException) when (!saiu.IsCancellationRequested) { continue; } // foi a carta grande: tenta de novo quando ela acabar
+                    if (saiu.IsCancellationRequested) return null;
+                    if (pacote == null && !vez.IsCancellationRequested) return null; // sem rede, sem bilhete ou pacote ruim: fica a arte simples
+                }
+                var bmp = MolduraParada.Compor(pacote, alvo, out bool semMoldura);
+                if (bmp == null) { if (semMoldura) _semMoldura[sha] = 0; return null; } // sem moldura no pacote: lembra e fica a arte simples; falha de memória fica para a próxima vez
+                Guardar(arquivo, bmp, MiniaturasComMolduraNoDisco);
+                return bmp;
+            }
+            finally { _molduras.Release(); }
+        }
+        catch (OperationCanceledException) { return null; }
+    }
+
+    /// <summary>A carta grande vai pedir o pacote: a grade cancela o que baixa e espera. Devolve o pacote.</summary>
+    static async Task<PacoteDeInsignia?> PacoteDaGrandeAsync(string id, string? conta, CancellationToken cancelar)
+    {
+        Interlocked.Increment(ref _grandesEmCurso);
+        try
+        {
+            CancellationTokenSource velha;
+            lock (_travaGrade) { velha = _grade; _grade = new CancellationTokenSource(); }
+            try { velha.Cancel(); } catch (ObjectDisposedException) { }
+            return await PacoteAsync(id, conta, cancelar);
+        }
+        finally { Interlocked.Decrement(ref _grandesEmCurso); }
+    }
+
+    // ------------------------------------------------------------------ o pacote (motor da carta grande e o rosto das listas)
+
+    static readonly SemaphoreSlim _pacotes = new(1, 1);
+    const int PacotesNoCache = 16;
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> _bilheteDoAmigoFalhou = new();
+
+    /// <summary>
+    /// O pacote da insígnia: do disco (com o SHA-256 conferido de novo) ou baixado, um por vez, com o bilhete da própria conta ou, se ela não tem a insígnia, com o que vem no fichário do amigo
+    /// <paramref name="conta"/> (id <c>c-…</c>). Sem rede com live ou transmissão: só o disco. Nulo em qualquer falha. Chamar fora da thread da tela. Ex.: <c>await FicharioDoApp.PacoteAsync("mumu-pipoca", "c-ana")</c>
+    /// </summary>
+    public static async Task<PacoteDeInsignia?> PacoteAsync(string id, string? conta, CancellationToken cancelar = default, string? bilheteDado = null, bool semConsulta = false)
+    {
+        if (_arte == null || _app == null || Da(id) is not { PacoteSha: { } sha }) return null;
+        // um trabalho por pacote: grade, Início e cartão de nível pedem o mesmo sha e esperam o mesmo download; ele só é cancelado quando nenhum deles precisa mais (os parâmetros do primeiro valem)
+        try { return await _pacotesEmCurso.Executar(sha, ct => PacoteSemJuntarAsync(id, conta, ct, bilheteDado, semConsulta), cancelar); }
+        catch (System.OperationCanceledException) { return null; }
+    }
+
+    // 8 s de graça: quem sai da tela não derruba o download se a grade redesenha, o Início abre ou o próximo da fila pede o mesmo pacote logo depois (o pacote é de até 4 MB: recomeçar custa caro)
+    static readonly TrabalhoCompartilhado<PacoteDeInsignia?> _pacotesEmCurso = new(TimeSpan.FromSeconds(8));
+
+    static async Task<PacoteDeInsignia?> PacoteSemJuntarAsync(string id, string? conta, CancellationToken cancelar, string? bilheteDado, bool semConsulta)
+    {
+        if (_arte == null || _app == null || Da(id) is not { PacoteSha: { } sha } insignia) return null;
+        var pasta = System.IO.Path.Combine(_app.CacheDir!.AbsolutePath, "insignias-pacotes");
+        var arquivo = System.IO.Path.Combine(pasta, sha + ".pack");
+        await _pacotes.WaitAsync(cancelar);
+        try
+        {
+            if (File.Exists(arquivo))
+            {
+                var guardado = await File.ReadAllBytesAsync(arquivo, cancelar);
+                if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(guardado)).Equals(sha, StringComparison.OrdinalIgnoreCase))
+                {
+                    try { File.SetLastWriteTimeUtc(arquivo, DateTime.UtcNow); } catch (Exception) { }
+                    return PacoteDeInsignia.Ler(guardado);
+                }
+                File.Delete(arquivo);
+            }
+            if (EmLive) return null;
+            string? bilhete = null;
+            if (insignia.Bilhete)
+            {
+                // bilheteDado: o do fichário que a tela já tem (a grade não pode fazer uma consulta por insígnia: o servidor limita a uma por minuto); semConsulta: sem ele, não pede outro
+                bilhete = bilheteDado ?? (DateTime.UtcNow - _bilheteDe < VidaDoBilhete ? Meu?.Bilhetes.GetValueOrDefault(id) : null);
+                if (bilhete == null && !semConsulta) bilhete = await BilheteFrescoAsync(id, conta);
+                if (bilhete == null) return null;
+            }
+            // o limite de tempo do HttpClient não cobre o corpo: sem este, uma rede que cai no meio prenderia a fila de todas as insígnias. E a live que começa fica com a rede toda.
+            using var prazo = CancellationTokenSource.CreateLinkedTokenSource(cancelar);
+            prazo.CancelAfter(TimeSpan.FromSeconds(30));
+            using var vigia = new System.Threading.Timer(_ => { if (EmLive) try { prazo.Cancel(); } catch (ObjectDisposedException) { } }, null, 500, 500);
+            var bytes = await _arte.PacoteAsync(insignia, bilhete, prazo.Token);
+            if (bytes == null) return null;
+            Directory.CreateDirectory(pasta);
+            var tmp = arquivo + ".tmp";
+            await File.WriteAllBytesAsync(tmp, bytes, cancelar);
+            File.Move(tmp, arquivo, overwrite: true);
+            var todos = new DirectoryInfo(pasta).GetFiles("*.pack");
+            foreach (var velho in todos.Where(x => x.FullName != arquivo).OrderBy(x => x.LastWriteTimeUtc).Take(Math.Max(0, todos.Length - PacotesNoCache))) { try { velho.Delete(); } catch (IOException) { } }
+            return PacoteDeInsignia.Ler(bytes);
+        }
+        catch (System.OperationCanceledException) { return null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { LogApp.Info("[insignias] pacote: " + e.GetType().Name); return null; }
+        finally { _pacotes.Release(); }
+    }
+
+    /// <summary>Um bilhete novo: o da própria conta se ela tem a insígnia, senão o do fichário do amigo. Uma recusa vale 5 minutos por conta (o servidor limita a 30 consultas por minuto).</summary>
+    static async Task<string?> BilheteFrescoAsync(string id, string? conta)
+    {
+        bool minha = conta == null || conta == Sessao.Conta.ContaId || Meu?.Insignias.Contains(id) == true;
+        var chave = (minha ? "eu" : conta!) + "|" + id;
+        if (_bilheteDoAmigoFalhou.TryGetValue(chave, out var quando) && DateTime.UtcNow - quando < TimeSpan.FromMinutes(5)) return null;
+        var (f, recusou) = await Sessao.Conta.FicharioDetalhadoAsync(minha ? null : conta, Catalogo?.Ids);
+        var bilhete = f?.Bilhetes.GetValueOrDefault(id);
+        if (bilhete == null) { if (recusou || f != null) _bilheteDoAmigoFalhou[chave] = DateTime.UtcNow; } // sem rede não é recusa: pode tentar de novo já
+        else _bilheteDoAmigoFalhou.TryRemove(chave, out _);
+        return bilhete;
+    }
+
     // ------------------------------------------------------------------ a arte em alta (carta grande)
 
     static readonly SemaphoreSlim _compondo = new(1, 1);
     const int GrandesNoCache = 12;
 
     /// <summary>
-    /// Troca a miniatura da carta grande pela arte parada em alta, montada do pacote da insígnia (<see cref="PacoteDeInsignia"/>: as camadas de arte empilhadas, sem o motor de efeitos do PC), no tamanho em que aparece
-    /// (480 ou 720 px de largura, cada camada decodificada com inSampleSize). O resultado vai para o disco (poucas cartas, as mais recentes) e a próxima abertura é instantânea. Só baixa o pacote (até 4 MB) fora de transmissão
-    /// e uma carta por vez; qualquer falha deixa a miniatura. Devolve na hora, sem esperar.
+    /// Troca a miniatura da carta grande pela carta parada em alta COM moldura (<see cref="MolduraParada"/>), montada do pacote da insígnia sem o motor de efeitos do PC, no tamanho em que aparece
+    /// (480, 720 ou 1080 px de largura, cada camada decodificada com inSampleSize). O resultado vai para o disco (poucas cartas, as mais recentes) e a próxima abertura é instantânea. A arte sem moldura só entra se o
+    /// pacote não traz moldura. Só baixa o pacote (até 4 MB) fora de transmissão e uma carta por vez; sem <paramref name="baixar"/> ou com live, só vale o que já está no disco (a regra: <see cref="EscolhaDaArteGrande"/>).
+    /// Qualquer falha deixa o que está na tela. Devolve na hora, sem esperar.
     /// </summary>
-    public static void MostrarGrande(ImageView vista, string id, FicharioDaConta dono, int larguraPx, bool baixar = true)
+    public static void MostrarGrande(ImageView vista, string id, FicharioDaConta dono, int larguraPx, bool baixar = true, string? conta = null)
     {
-        if (_arte == null || _app == null || Da(id) is not { PacoteSha: { } sha } insignia) return;
+        if (_arte == null || _app == null || Da(id) is not { PacoteSha: { } sha }) return;
+        if (vista.Tag?.ToString() == "g:" + sha) return; // já está com a imagem em alta: nada a decodificar de novo
         // a carta grande fechou: o que ainda não começou não começa, e o download em curso é cancelado (rede e CPU de um aparelho de 2 GB não são para uma carta que ninguém vê)
         var fechou = new CancellationTokenSource();
         vista.ViewDetachedFromWindow += (_, _) => { try { fechou.Cancel(); } catch (ObjectDisposedException) { } };
-        int alvo = larguraPx <= 480 ? 480 : 720;
-        var arquivo = System.IO.Path.Combine(_app.CacheDir!.AbsolutePath, "insignias-grandes", sha[..16] + "-" + alvo + ".webp");
+        // 1080 px só onde cabe: um bitmap de 6,5 MB num aparelho de pouca memória pesa mais que a moldura vale
+        int alvo = larguraPx <= 480 ? 480 : larguraPx <= 720 || _memoriaDeBitmaps < 12 * 1024 * 1024 ? 720 : 1080;
+        var pasta = System.IO.Path.Combine(_app.CacheDir!.AbsolutePath, "insignias-grandes");
+        var arquivo = System.IO.Path.Combine(pasta, sha[..16] + "-" + alvo + ".webp");
+        var arquivoMoldura = System.IO.Path.Combine(_app.CacheDir.AbsolutePath, "insignias-grandes-moldura", sha[..16] + "-" + alvo + ".webp");
         var etiqueta = vista.Tag?.ToString();
-        var bilhete = dono.Bilhetes.GetValueOrDefault(id);
         _ = Task.Run(async () =>
         {
             await _compondo.WaitAsync();
             try
             {
                 if (fechou.IsCancellationRequested) return;
-                Bitmap? bmp = File.Exists(arquivo) ? Decodificar(arquivo, alvo) : null;
-                if (bmp == null)
+                Bitmap? bmp = null;
+                PacoteDeInsignia? pacote = null;
+                for (int volta = 0; volta < 3 && bmp == null; volta++) // a escolha é refeita quando um arquivo do cache estava corrompido (apagado) ou o pacote se mostrou sem moldura
                 {
-                    if (!baixar || EmLive) return; // nada de rede nem de CPU durante a live (nem na revelação): só o que já estava pronto
-                    var bytes = await _arte.PacoteAsync(insignia, bilhete, fechou.Token);
-                    if (bytes == null || fechou.IsCancellationRequested || EmLive) return; // a live pode ter começado durante o download
-                    bmp = Compor(bytes, alvo);
-                    if (bmp == null) return;
-                    Guardar(arquivo, bmp);
+                    var fonte = EscolhaDaArteGrande.Escolher(File.Exists(arquivoMoldura), File.Exists(arquivo), _semMoldura.ContainsKey(sha), EmLive, baixar);
+                    if (fonte == FonteDaArteGrande.Nenhuma) return;
+                    if (fonte is FonteDaArteGrande.MolduraEmCache or FonteDaArteGrande.SimplesEmCache)
+                    {
+                        var caminho = fonte == FonteDaArteGrande.MolduraEmCache ? arquivoMoldura : arquivo;
+                        bmp = Decodificar(caminho, alvo);
+                        if (bmp != null) { try { File.SetLastWriteTimeUtc(caminho, DateTime.UtcNow); } catch (Exception) { } }
+                        else { try { File.Delete(caminho); } catch (IOException) { } } // corrompido: apaga e escolhe de novo
+                        continue;
+                    }
+                    pacote ??= await PacoteDaGrandeAsync(id, conta, fechou.Token);
+                    if (pacote == null || fechou.IsCancellationRequested) return;
+                    if (fonte == FonteDaArteGrande.ComporMoldura)
+                    {
+                        bmp = MolduraParada.Compor(pacote, alvo, out bool semMoldura);
+                        if (bmp != null) Guardar(arquivoMoldura, bmp, GrandesNoCache);
+                        else if (semMoldura) _semMoldura[sha] = 0; // só o pacote sem moldura vale lembrar; falha de memória fica para a próxima vez
+                        else return;
+                    }
+                    else
+                    {
+                        bmp = Compor(pacote, alvo);
+                        if (bmp != null) Guardar(arquivo, bmp);
+                        else return;
+                    }
                 }
+                if (bmp == null) return;
                 var pronto = bmp;
                 vista.Post(() =>
                 {
-                    if (!vista.IsAttachedToWindow || vista.Tag?.ToString() != etiqueta) return; // a caixa fechou ou o ImageView é de outra carta
+                    var tag = vista.Tag?.ToString();
+                    // a miniatura com moldura pode ter trocado a etiqueta no meio do caminho (m:<pacote>:...)
+                    if (!vista.IsAttachedToWindow || (tag != etiqueta && tag?.StartsWith("m:" + sha + ":", StringComparison.Ordinal) != true)) return; // a caixa fechou ou o ImageView é de outra carta
                     vista.Tag = new Java.Lang.String("g:" + sha); // a decodificação da miniatura que ainda estiver a caminho não pode vir por cima
                     vista.SetImageBitmap(pronto);
                 });
@@ -401,12 +680,26 @@ static class FicharioDoApp
         });
     }
 
-    /// <summary>Empilha as camadas de arte do pacote numa imagem de <paramref name="largura"/> px (a proporção do manifesto, em geral 5:7). Nulo se o pacote não serve.</summary>
-    static Bitmap? Compor(byte[] bytes, int largura)
+    /// <summary>A carta grande fechou: devolve já a memória da imagem em alta (até 6,5 MB), que não está no cache de miniaturas. Só mexe no que <see cref="MostrarGrande"/> pôs.</summary>
+    public static void SoltarGrande(ImageView? vista)
     {
-        var pacote = PacoteDeInsignia.Ler(bytes);
-        var camadas = pacote?.CamadasDaArteEstatica();
-        if (pacote == null || camadas == null || camadas.Count == 0) return null;
+        try
+        {
+            if (vista?.Tag?.ToString() is { } t && t.StartsWith("g:", StringComparison.Ordinal) && vista.Drawable is Android.Graphics.Drawables.BitmapDrawable { Bitmap: { } b })
+            {
+                vista.SetImageDrawable(null);
+                vista.Tag = null; // pede de novo se a carta voltar à tela (o MostrarGrande sai cedo com a etiqueta g:)
+                b.Recycle();
+            }
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>Empilha as camadas de arte do pacote numa imagem de <paramref name="largura"/> px (a proporção do manifesto, em geral 5:7). Nulo se o pacote não serve.</summary>
+    static Bitmap? Compor(PacoteDeInsignia pacote, int largura)
+    {
+        var camadas = pacote.CamadasDaArteEstatica();
+        if (camadas.Count == 0) return null;
         var (w, h) = PacoteDeInsignia.Tamanho(pacote.Manifesto()) ?? (1000, 1400);
         int altura = (int)Math.Round(largura * (double)h / w);
         var saida = Bitmap.CreateBitmap(largura, altura, Bitmap.Config.Argb8888!)!;
@@ -441,7 +734,7 @@ static class FicharioDoApp
     static Bitmap.CompressFormat WebpAntigo() => Bitmap.CompressFormat.Webp!;   // o WebP com alfa dos Androids 9 a 10 (o WebpLossy só existe do 11 em diante)
 #pragma warning restore CA1422
 
-    static void Guardar(string arquivo, Bitmap bmp)
+    static void Guardar(string arquivo, Bitmap bmp, int limite = GrandesNoCache)
     {
         try
         {
@@ -451,7 +744,7 @@ static class FicharioDoApp
             using (var f = File.Create(tmp)) bmp.Compress(OperatingSystem.IsAndroidVersionAtLeast(30) ? Bitmap.CompressFormat.WebpLossy! : WebpAntigo(), 90, f);
             File.Move(tmp, arquivo, overwrite: true);
             var todos = new DirectoryInfo(pasta).GetFiles("*.webp");
-            foreach (var velho in todos.Where(x => x.FullName != arquivo).OrderBy(x => x.LastWriteTimeUtc).Take(Math.Max(0, todos.Length - GrandesNoCache))) { try { velho.Delete(); } catch (IOException) { } }
+            foreach (var velho in todos.Where(x => x.FullName != arquivo).OrderBy(x => x.LastWriteTimeUtc).Take(Math.Max(0, todos.Length - limite))) { try { velho.Delete(); } catch (IOException) { } }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

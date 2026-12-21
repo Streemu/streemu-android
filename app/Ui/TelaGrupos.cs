@@ -16,7 +16,7 @@ static partial class Telas
 
     /// <summary>Monta a aba Grupos. Ex.: <c>Telas.Grupos(this, Assistir, criar, entrar, g => Convites.Convidar(this, g), sair)</c></summary>
     public static ScrollView Grupos(Context c, Action<Member> assistir, Action criarGrupo, Action entrarComConvite,
-                                    Action<GrupoDaConta> convidar, Action<GrupoDaConta> sairDoGrupo)
+                                    Action<GrupoDaConta> convidar, Action<GrupoDaConta> sairDoGrupo, Action<string, string?>? abrirInsignia = null)
     {
         var col = Tema.Coluna(c);
         int m = Margem(c);
@@ -30,7 +30,7 @@ static partial class Telas
         col.AddView(ComMargemDeCima(c, BotoesDeGrupo(c, criarGrupo, entrarComConvite), 8));
         AdicionarGruposDaConta(c, col, convidar, sairDoGrupo);
         if (Sessao.Conta.Grupos.Count == 0) return Rolagem(c, col);   // sem grupo não há sala: os botões acima já dizem o que fazer
-        AdicionarPessoasDoGrupo(c, col, assistir);
+        AdicionarPessoasDoGrupo(c, col, assistir, Streemu.Proto.Insignias.FicharioDoApp.Liberado ? abrirInsignia : null);   // sem a chave por conta a lista fica como era
         return Rolagem(c, col);
     }
 
@@ -139,16 +139,16 @@ static partial class Telas
 
     // ------------------------------------------------------------------------------------ quem está no grupo aberto
 
-    static void AdicionarPessoasDoGrupo(Context c, LinearLayout col, Action<Member> assistir)
+    static void AdicionarPessoasDoGrupo(Context c, LinearLayout col, Action<Member> assistir, Action<string, string?>? abrirInsignia)
     {
         var sala = Sessao.Sala;
         if (sala is not { Connected: true } && sala?.Members.Count is null or 0) { col.AddView(EsperandoSala(c, sala)); return; }
-        AdicionarOnline(c, col, sala!, assistir);
-        AdicionarOffline(c, col, sala!);
+        AdicionarOnline(c, col, sala!, assistir, abrirInsignia);
+        AdicionarOffline(c, col, sala!, abrirInsignia);
         AdicionarAtividade(c, col, sala!);
     }
 
-    static void AdicionarOnline(Context c, LinearLayout col, GroupRoom sala, Action<Member> assistir)
+    static void AdicionarOnline(Context c, LinearLayout col, GroupRoom sala, Action<Member> assistir, Action<string, string?>? abrirInsignia)
     {
         var online = sala.Friends.OrderByDescending(f => f.Live != null).ThenBy(f => f.Nick, StringComparer.CurrentCultureIgnoreCase).ToList();
         col.AddView(TituloDeSecao(c, "Online", online.Count.ToString()));
@@ -156,19 +156,19 @@ static partial class Telas
         if (online.Count == 0) cartao.AddView(LinhaSimples(c, "Ninguém online agora além de você."));
         foreach (var f in online)
             cartao.AddView(Pessoa(c, f.Id, f.Nick, f.Live is { } l ? $"Ao vivo{(l.Game.Length > 0 ? ": " + l.Game : "")}" : "Online",
-                f.Live != null ? Tema.AoVivo : Tema.Ok, f.Live != null ? () => assistir(f) : null));
+                f.Live != null ? Tema.AoVivo : Tema.Ok, f.Live != null ? () => assistir(f) : null, abrirInsignia != null ? f.Visual : null, abrirInsignia));
         col.AddView(cartao);
     }
 
-    static void AdicionarOffline(Context c, LinearLayout col, GroupRoom sala)
+    static void AdicionarOffline(Context c, LinearLayout col, GroupRoom sala, Action<string, string?>? abrirInsignia)
     {
         if (sala.Ausentes.Count == 0) return;
         col.AddView(TituloDeSecao(c, "Offline", sala.Ausentes.Count.ToString()));
         var off = Cartao(c);
         foreach (var a in sala.Ausentes.OrderBy(a => a.Nick, StringComparer.CurrentCultureIgnoreCase))
         {
-            var p = Pessoa(c, a.Id, a.Nick, "Offline", null, null);
-            p.Alpha = 0.6f;
+            var p = Pessoa(c, a.Id, a.Nick, "Offline", null, null, abrirInsignia != null ? a.Visual : null, abrirInsignia);
+            p.Alpha = abrirInsignia != null ? 0.45f : 0.6f;
             off.AddView(p);
         }
         col.AddView(off);

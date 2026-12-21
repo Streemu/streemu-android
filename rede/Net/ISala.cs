@@ -44,4 +44,7 @@ public interface ISala : IDisposable
 }
 
 /// <summary>Membro do grupo que não está conectado agora (só a sala com conta sabe quem são).</summary>
-public sealed record Ausente(string Id, string Nick);
+public sealed record Ausente(string Id, string Nick)
+{
+    public VisualPublico? Visual { get; init; }
+}

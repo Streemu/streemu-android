@@ -22,6 +22,8 @@ public sealed record FicharioDaConta(
     public IReadOnlyDictionary<string, int> Molduras { get; init; } = new Dictionary<string, int>();
     /// <summary>Tipo, cor e nome do fichário que a conta escolheu (<c>visual</c>); nulo = padrão.</summary>
     public VisualDoFichario? Visual { get; init; }
+    /// <summary>A cor do nome da própria conta (<c>cor</c> do <c>GET /conta/insignia</c>); nulo = padrão. O app só desenha as que conhece.</summary>
+    public string? Cor { get; init; }
 
     /// <summary>
     /// Lê a resposta de <c>GET /conta/insignia</c> (a própria; as insígnias são os ids que têm bilhete, ou os <c>itens</c> que o catálogo conhece) ou de <c>GET /conta/&lt;id&gt;/fichario</c> (de um amigo; vem <c>insignias</c>,
@@ -66,7 +68,7 @@ public sealed record FicharioDaConta(
                 if (JsonSeguro.Inteiro(no) is >= 0 and <= ContaLeve.MolduraMaxima and var m) molduras[id] = (int)m;
         var visual = j["visual"] is JsonObject vo ? VisualDe(vo) : null;
         return new FicharioDaConta(ids, emUso != null && ids.Contains(emUso) ? emUso : null, nivelConta, ProgressoDeNivel.DoJson(j), fracao, niveis, bilhetes, liberada, esconder)
-        { Novas = novas, Destaque = destaque, Molduras = molduras, Visual = visual };
+        { Novas = novas, Destaque = destaque, Molduras = molduras, Visual = visual, Cor = Curto(j["cor"], 40) };
     }
 
     internal static VisualDoFichario? VisualDe(JsonObject vo) => VisualDe(Curto(vo["tipo"], 20), Curto(vo["cor"], 20), Curto(vo["nome"], ContaLeve.NomeDoFicharioMaximo));
@@ -87,6 +89,7 @@ public sealed record FicharioDaConta(
         j["destaque"] = new JsonArray(Destaque.Select(i => (JsonNode)JsonValue.Create(i)!).ToArray());
         j["molduras"] = new JsonObject(Molduras.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(p.Value))));
         if (Visual != null) j["visual"] = new JsonObject { ["tipo"] = Visual.Tipo, ["cor"] = Visual.Cor, ["nome"] = Visual.Nome };
+        if (Cor != null) j["cor"] = Cor;
         if (Xp != null) j["xp_conta"] = new JsonObject { ["atual"] = Xp.Atual, ["proximo"] = Xp.Proximo, ["total"] = Xp.Total };
         return j;
     }

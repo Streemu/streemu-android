@@ -1,0 +1,8 @@
+/* A página da insígnia grande no celular. O fundo é transparente: quem pinta é o app. --base é a altura do painel do app embaixo (a insígnia fica no centro do que sobra). */
+:root{--base:0px;--larg:300px}
+html,body{margin:0;height:100%;overflow:hidden;background:transparent;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+#palco{position:absolute;left:0;right:0;top:0;bottom:var(--base);display:grid;place-items:center}
+#lupa{transform-origin:50% 50%}
+#insignia{width:var(--larg)}
+/* recebe todos os toques: o motor só ouve a inclinação que a página manda (ele não sabe de pinça) */
+#toque{position:absolute;inset:0;touch-action:none;z-index:2147483000}

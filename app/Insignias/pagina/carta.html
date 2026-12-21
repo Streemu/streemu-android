@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<!-- Só o que o app serve da memória (app/Ui/CartaDoMotor.cs): sem rede, sem script de fora, sem estilo embutido na página. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Insígnia</title>
+<link rel="stylesheet" href="../motor/motor-insignia.css">
+<link rel="stylesheet" href="carta.css">
+</head>
+<body>
+<main id="palco"><div id="lupa"><div id="insignia" aria-hidden="true"></div></div></main>
+<div id="toque"></div>
+<script src="../motor/motor-insignia.js"></script>
+<script src="../motor/motor-costura.js"></script>
+<script src="carta.js"></script>
+</body>
+</html>

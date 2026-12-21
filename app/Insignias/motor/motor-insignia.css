@@ -1,0 +1,148 @@
+/* Motor de insígnia multicamada da Mumu (Streemu). Tudo escopado em .mc-*.
+   Unidade --u = 1% da largura da insignia (o JS atualiza ao redimensionar). */
+
+.mc-raiz{perspective:1100px;position:relative}
+.mc-cena{
+  --u:3px; --cor:#c9c2d8; --jx:.05; --jy:.035; --jw:.9; --jh:.645;
+  --px:0; --py:0; --gx:50%; --gy:50%; --fx:50%; --fy:50%; --d:0;
+  position:relative;width:100%;aspect-ratio:1000/1400;transform-style:preserve-3d;
+  touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;
+  font-family:"Nunito","Segoe UI",system-ui,sans-serif;
+}
+.mc-cena.mc-arrastando{cursor:grabbing}
+.mc-insignia{position:absolute;inset:0;transform-style:preserve-3d;will-change:transform}
+.mc-face{position:absolute;inset:0;border-radius:calc(var(--u)*5.3);backface-visibility:hidden;-webkit-backface-visibility:hidden;overflow:hidden;box-shadow:0 calc(var(--u)*6) calc(var(--u)*16) rgba(0,0,0,.55)}
+/* a frente não recorta: a camada "quebra" (antena) precisa passar da borda da insígnia; o resto se recorta pelo próprio canto */
+.mc-face.mc-frente{overflow:visible}
+/* texto some enquanto a insígnia é mexida (sai rápido, volta devagar) */
+.mc-texto{transition:opacity .45s ease .15s,transform .45s ease .15s}
+.mc-movendo .mc-texto{opacity:0;transform:translateY(calc(var(--u)*3));transition:opacity .18s ease,transform .18s ease}
+/* nome shiny: brilho que corre pelas letras (única e ultrarara) */
+.mc-r-unica .mc-nome,.mc-r-ultrarara .mc-nome{background:linear-gradient(100deg,#fff 0%,#fff 38%,var(--cor) 45%,#fff6c2 50%,var(--cor) 55%,#fff 62%,#fff 100%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;filter:drop-shadow(0 0 calc(var(--u)*1.5) color-mix(in srgb,var(--cor) 60%,transparent));animation:mc-nome-brilho 3.2s ease-in-out infinite}
+@keyframes mc-nome-brilho{0%{background-position:120% 0}60%,100%{background-position:-20% 0}}
+@media (prefers-reduced-motion:reduce){.mc-r-unica .mc-nome,.mc-r-ultrarara .mc-nome{animation:none;background-position:50% 0}}
+/* a camada solta pode passar do topo e dos lados, mas não da base: o corpo cortado na cintura acaba rente ao pé da insígnia */
+.mc-acima-moldura{clip-path:inset(-40% -40% 0 -40% round 0 0 calc(var(--u)*5.3) calc(var(--u)*5.3))}
+.mc-frente>.mc-conteudo>:not(.mc-acima-moldura){border-radius:calc(var(--u)*5.3);overflow:hidden}
+/* o texto (nome e raridade) não corta: a Baloo 800 passa um pouco da caixa à esquerda e o overflow:hidden acima comia a primeira letra ("M" de Mumu, "C" de COMUM) */
+.mc-frente>.mc-conteudo>.mc-texto{overflow:visible;border-radius:0}
+.mc-frente{background:linear-gradient(160deg,color-mix(in srgb,var(--cor) 55%,#1a1428),#120d1f)}
+.mc-conteudo{position:absolute;inset:0}
+
+/* janela: recorta as camadas; o plano dentro dela tem o tamanho da insígnia inteira */
+.mc-janela{position:absolute;left:calc(var(--jx)*100%);top:calc(var(--jy)*100%);width:calc(var(--jw)*100%);height:calc(var(--jh)*100%);overflow:hidden;border-radius:calc(var(--u)*3);background:#05030a;box-shadow:0 0 0 calc(var(--u)*.4) rgba(255,255,255,.14)}
+.mc-janela>.mc-plano{left:calc(var(--jx) / var(--jw) * -100%);top:calc(var(--jy) / var(--jh) * -100%);width:calc(100% / var(--jw));height:calc(100% / var(--jh));right:auto;bottom:auto}
+.mc-plano{position:absolute;inset:0;pointer-events:none}
+.mc-camada{position:absolute;inset:0;will-change:transform;pointer-events:none;transform-origin:50% 50%}
+.mc-camada img{display:block;width:100%;height:100%;object-fit:cover;-webkit-user-drag:none;user-select:none}
+.mc-oculta{display:none!important}
+
+/* texto da moldura */
+.mc-texto{position:absolute;left:calc(var(--jx)*100% + var(--u)*1);width:calc(var(--jw)*100% - var(--u)*2);top:calc((var(--jy) + var(--jh))*100% + var(--u)*2.6);display:grid;gap:calc(var(--u)*1.2);align-content:start;color:#efe9fb}
+.mc-linha{display:flex;align-items:baseline;justify-content:space-between;gap:calc(var(--u)*2)}
+.mc-nome{font-family:"Baloo 2","Trebuchet MS",system-ui,sans-serif;font-weight:800;font-size:calc(var(--u)*6.4);line-height:1.05}
+.mc-pips{font-size:calc(var(--u)*3.8);letter-spacing:.12em;color:var(--cor);white-space:nowrap}
+.mc-tier{font-size:calc(var(--u)*3);text-transform:uppercase;letter-spacing:.12em;color:#a99cc8}
+.mc-frase{font-size:calc(var(--u)*4.2);line-height:1.35;color:#d9d0ee;margin:0}
+
+/* efeitos de raridade */
+.mc-brilho{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at var(--gx) var(--gy),rgba(255,255,255,.38),transparent 45%);mix-blend-mode:overlay;opacity:calc(.35 + var(--d)*.5)}
+@property --mc-ang{syntax:"<angle>";inherits:false;initial-value:0deg}
+.mc-borda{position:absolute;inset:0;pointer-events:none;padding:calc(var(--u)*1);border-radius:calc(var(--u)*5.3);
+  background:conic-gradient(from var(--mc-ang),var(--cor),#fff,var(--cor),transparent 40%,var(--cor),#fff,var(--cor));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);
+  filter:drop-shadow(0 0 calc(var(--u)*2) var(--cor));animation:mc-gira-borda 4s linear infinite}
+@keyframes mc-gira-borda{to{--mc-ang:360deg}}
+.mc-foil{position:absolute;inset:0;pointer-events:none;mix-blend-mode:color-dodge;opacity:.55;
+  background:repeating-linear-gradient(115deg,#ff006a 0%,#ffd000 6%,#3cff9a 12%,#00c8ff 18%,#a24bff 24%,#ff006a 30%);
+  background-size:300% 300%;background-position:var(--fx) var(--fy);filter:brightness(.7) contrast(1.4)}
+.mc-foil-moldura{opacity:.6;clip-path:polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,calc(var(--jx)*100%) calc(var(--jy)*100%),calc(var(--jx)*100%) calc((var(--jy) + var(--jh))*100%),calc((var(--jx) + var(--jw))*100%) calc((var(--jy) + var(--jh))*100%),calc((var(--jx) + var(--jw))*100%) calc(var(--jy)*100%),calc(var(--jx)*100%) calc(var(--jy)*100%))}
+.mc-foil-total{opacity:.22}
+.mc-sombra>img{filter:drop-shadow(0 calc(var(--u)*2.5) calc(var(--u)*3) rgba(0,0,0,.55)) drop-shadow(0 0 calc(var(--u)*2) color-mix(in srgb,var(--cor) 45%,transparent))}
+.mc-holo-camada{position:absolute;inset:0;pointer-events:none;mix-blend-mode:color-dodge;opacity:var(--ho,.35);-webkit-mask-size:100% 100%;mask-size:100% 100%;
+  background:repeating-linear-gradient(115deg,#ff006a 0%,#ffd000 7%,#3cff9a 14%,#00c8ff 21%,#a24bff 28%,#ff006a 35%);background-size:260% 260%;background-position:var(--fx) var(--fy);filter:brightness(.75) contrast(1.3)}
+.mc-arte-inteira .mc-texto{top:auto;bottom:calc((1 - var(--jy) - var(--jh))*100%);left:calc(var(--jx)*100%);width:calc(var(--jw)*100%);box-sizing:border-box;padding:calc(var(--u)*10) calc(var(--u)*3) calc(var(--u)*3);border-radius:0 0 calc(var(--u)*3) calc(var(--u)*3);background:linear-gradient(transparent,rgba(5,3,10,.72) 45%,rgba(5,3,10,.88))}
+.mc-foil-total.mc-com-mascara,.mc-ftex-total.mc-com-mascara{-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;mask-mode:luminance;-webkit-mask-source-type:luminance}
+.mc-foil-total.mc-com-mascara{opacity:.32}
+
+/* foil de textura (manifest.foil.tipo = "textura"): estrelas em camadas que andam em profundidade com a inclinação.
+   Cada camada tem a imagem (::before) e, por cima, só nas estrelas (a máscara é a própria imagem), uma luz que segue a inclinação: ao passar, a estrela acende.
+   Tudo muda só pelas variáveis da inclinação (--px, --py): sem animação, sem laço. */
+.mc-ftex{position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen}
+.mc-ftex.mc-foil-moldura{opacity:1}
+.mc-ftex-c{position:absolute;inset:calc(var(--u)*-16);will-change:transform;
+  --tam:calc(var(--u)*100*var(--tile,.6));
+  --lx:calc(var(--u)*(66 + var(--px)*40));--ly:calc(var(--u)*(86 + var(--py)*56))}
+.mc-ftex-c::before,.mc-ftex-c::after{content:"";position:absolute;inset:0;background-repeat:repeat;background-size:var(--tam) var(--tam);background-position:calc(var(--tam)*var(--ox,0)) calc(var(--tam)*var(--oy,0))}
+.mc-ftex-c::before{background-image:var(--mc-tex);opacity:var(--fo,.8)}
+.mc-ftex-c::after{
+  -webkit-mask-image:var(--mc-tex);mask-image:var(--mc-tex);-webkit-mask-repeat:repeat;mask-repeat:repeat;
+  -webkit-mask-size:var(--tam) var(--tam);mask-size:var(--tam) var(--tam);
+  -webkit-mask-position:calc(var(--tam)*var(--ox,0)) calc(var(--tam)*var(--oy,0));mask-position:calc(var(--tam)*var(--ox,0)) calc(var(--tam)*var(--oy,0));
+  background:radial-gradient(circle calc(var(--u)*30) at var(--lx) var(--ly),#fff 0,rgba(255,246,196,.85) 35%,transparent 100%);
+  opacity:calc(.6 + var(--d)*.4)}
+/* modo leve e animação reduzida: as estrelas ficam paradas, sem a luz */
+.mc-leve .mc-ftex-c{will-change:auto}
+.mc-leve .mc-ftex-c::after{display:none}
+
+/* relevo de estrelas (manifest.relevo): microestrelas "gravadas" na própria camada, como foil em relevo de insígnia de TCG.
+   A imagem é só a silhueta das estrelas (alfa). O realce e a sombra saem dela por máscara: a silhueta deslocada para o lado da luz menos a deslocada para o lado oposto
+   (mask-composite: subtract) deixa uma lua crescente; a do lado da luz é o realce, a do outro lado é a sombra. A luz segue a inclinação (--px, --py) e o relevo aparece mais com a insignia inclinada.
+   O wrapper é recortado pelo alfa da camada (a própria Mumu) e poupa o rosto; o soft-light mistura com a arte, sem cor nova (nunca arco-íris). Só variáveis da inclinação: sem animação, sem laço. */
+.mc-relevo{position:absolute;inset:0;pointer-events:none;mix-blend-mode:var(--rbm,soft-light);
+  --rc:#fff;--mc-rel-rosto:linear-gradient(#000,#000);
+  --tam:calc(var(--u)*100*var(--tile,.5));
+  --hx:calc(var(--u)*.6*(var(--px)*.9 - .3));--hy:calc(var(--u)*.6*(var(--py)*.9 - .4));
+  --rlx:calc(var(--u)*(50 + var(--px)*50));--rly:calc(var(--u)*(70 + var(--py)*65));
+  opacity:calc(var(--ri,.6)*(.45 + var(--d)*.55));
+  -webkit-mask-image:var(--mc-rel-rosto),var(--mc-rel-camada);mask-image:var(--mc-rel-rosto),var(--mc-rel-camada);
+  -webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
+  -webkit-mask-composite:source-in;mask-composite:intersect}
+.mc-rel-l,.mc-rel-s,.mc-rel-r{position:absolute;inset:0;
+  -webkit-mask-repeat:repeat;mask-repeat:repeat;-webkit-mask-size:var(--tam) var(--tam);mask-size:var(--tam) var(--tam)}
+.mc-rel-l,.mc-rel-s{-webkit-mask-image:var(--mc-rel),var(--mc-rel);mask-image:var(--mc-rel),var(--mc-rel);-webkit-mask-composite:source-out;mask-composite:subtract}
+.mc-rel-l{background:var(--rc);-webkit-mask-position:var(--hx) var(--hy),calc(var(--hx)*-1) calc(var(--hy)*-1);mask-position:var(--hx) var(--hy),calc(var(--hx)*-1) calc(var(--hy)*-1)}
+.mc-rel-s{background:#000;opacity:.6;-webkit-mask-position:calc(var(--hx)*-1) calc(var(--hy)*-1),var(--hx) var(--hy);mask-position:calc(var(--hx)*-1) calc(var(--hy)*-1),var(--hx) var(--hy)}
+/* reflexo: a luz da inclinação passa pelas estrelas e as acende de leve */
+.mc-rel-r{-webkit-mask-image:var(--mc-rel);mask-image:var(--mc-rel);
+  background:radial-gradient(circle calc(var(--u)*30) at var(--rlx) var(--rly),var(--rc) 0,color-mix(in srgb,var(--rc) 55%,transparent) 45%,color-mix(in srgb,var(--rc) 10%,transparent) 100%);opacity:calc(.35 + var(--d)*.65)}
+/* animação reduzida: relevo parado e bem fraco, sem reflexo; modo leve nem constrói */
+.mc-relevo.mc-rel-quieto{--px:0;--py:0;--d:0;opacity:calc(var(--ri,.6)*.5)}
+
+/* verso */
+.mc-verso{transform:rotateY(180deg);display:grid;place-items:center;background:repeating-conic-gradient(from 0deg at 50% 50%,#2a1f48 0 15deg,#211839 15deg 30deg)}
+.mc-logo{width:56%;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle,#3b2d66,#1a1330);border:calc(var(--u)*1) solid #b79cff;font-family:"Baloo 2","Trebuchet MS",system-ui,sans-serif;font-size:calc(var(--u)*8.5);color:#b79cff}
+
+/* sprites de efeito */
+.mc-fxbox{position:absolute;pointer-events:none}
+.mc-estrela{position:absolute;aspect-ratio:1;width:calc(var(--u)*var(--t));filter:drop-shadow(0 0 calc(var(--u)*.9) var(--c));animation:mc-pisca var(--dur) ease-in-out var(--atr) infinite;opacity:0}
+.mc-estrela i{display:block;width:100%;height:100%;background:var(--c);clip-path:polygon(50% 0,60% 40%,100% 50%,60% 60%,50% 100%,40% 60%,0 50%,40% 40%)}
+@keyframes mc-pisca{0%,100%{opacity:0;transform:scale(.4) rotate(0deg)}50%{opacity:1;transform:scale(1.1) rotate(45deg)}}
+.mc-bokeh{position:absolute;aspect-ratio:1;width:calc(var(--u)*var(--t));border-radius:50%;filter:blur(calc(var(--u)*var(--b)));background:radial-gradient(circle,var(--c) 0,color-mix(in srgb,var(--c) 40%,transparent) 55%,transparent 72%);opacity:var(--o);animation:mc-flutua var(--dur) ease-in-out var(--atr) infinite alternate}
+@keyframes mc-flutua{from{transform:translate(0,0)}to{transform:translate(calc(var(--u)*var(--sx)),calc(var(--u)*var(--sy)))}}
+.mc-raios{position:absolute;aspect-ratio:1;width:260%;margin-left:-130%;margin-top:-130%;opacity:var(--o,.32);mix-blend-mode:screen;
+  -webkit-mask-image:radial-gradient(circle,#000 4%,transparent 52%);mask-image:radial-gradient(circle,#000 4%,transparent 52%);animation:mc-gira var(--dur,70s) linear infinite}
+@keyframes mc-gira{to{transform:rotate(360deg)}}
+.mc-ponto{position:absolute;aspect-ratio:1;width:calc(var(--u)*var(--t));border-radius:50%;background:var(--c);box-shadow:0 0 calc(var(--u)*1.4) var(--c);opacity:0;animation:mc-sobe var(--dur) linear var(--atr) infinite}
+@keyframes mc-sobe{0%{opacity:0;transform:translate(0,0)}15%{opacity:.95}85%{opacity:.7}100%{opacity:0;transform:translate(calc(var(--u)*var(--sx)),calc(var(--mc-h)*var(--ah)*-1))}}
+
+/* abertura */
+.mc-aro{position:absolute;inset:0;margin:auto;width:46%;aspect-ratio:1;border-radius:50%;background-color:#1a1428;background-repeat:no-repeat;box-shadow:0 0 0 calc(var(--u)*1) var(--cor),0 0 calc(var(--u)*13) var(--cor);z-index:3;pointer-events:none}
+.mc-selo{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:6;font-family:"Baloo 2","Trebuchet MS",system-ui,sans-serif;font-weight:800;font-size:calc(var(--u)*24);letter-spacing:.06em;color:#fff;text-shadow:0 0 18px var(--cor),0 0 40px var(--cor);opacity:0}
+.mc-flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:2147482999}
+.mc-fx{position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:2147482998}
+
+/* pausa, modo leve, movimento reduzido */
+.mc-pausado *,.mc-pausado{animation-play-state:paused!important}
+.mc-leve .mc-borda{animation:none}
+.mc-leve .mc-foil,.mc-leve .mc-fxbox{display:none}
+/* .mc-anima-sempre (opção animarSempre do motor): a revelação de insígnia nova ignora o "reduzir movimento" do Windows, porque só começa com o clique da pessoa (spec 042, 14.4) */
+@media (prefers-reduced-motion:reduce){
+  .mc-cena:not(.mc-anima-sempre) *{animation:none!important}
+  .mc-cena:not(.mc-anima-sempre) .mc-particulas{display:none}
+  .mc-cena:not(.mc-anima-sempre) .mc-estrela{opacity:.8}
+  .mc-cena:not(.mc-anima-sempre) .mc-ftex-c{will-change:auto}
+  .mc-cena:not(.mc-anima-sempre) .mc-ftex-c::after{display:none}
+  .mc-cena:not(.mc-anima-sempre) .mc-relevo{--px:0;--py:0;--d:0;opacity:calc(var(--ri,.6)*.5)}
+  .mc-cena:not(.mc-anima-sempre) .mc-rel-r{display:none}
+}

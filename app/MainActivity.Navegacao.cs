@@ -53,6 +53,7 @@ public partial class MainActivity
     {
         Sessao.PedirMiniaturas(aba == Aba.Inicio);
         if (aba == Aba.Grupos) Sessao.PedirDetalhesDosGrupos();
+        if (aba == Aba.Inicio) PedirOFicharioDoInicio();   // o Início precisa saber se a conta está liberada para mostrar nível e insígnias
         if (aba == Aba.Mais) PrepararFichario();   // o nível e a insígnia em uso (um pedido por minuto, e nenhum durante a transmissão)
     }
 
@@ -203,9 +204,9 @@ public partial class MainActivity
             Aba.Mais when _subtela == Subtela.Novidades => Telas.Novidades(this, FecharSubtela, Novidades.Ler(), Atualizacao.VersaoInstalada, MostrarNaoLancado),
             Aba.Inicio => Telas.Inicio(this, Assistir, () => Convites.PedirCriacao(this), () => Convites.PedirConvite(this),
                                        AbrirTelaTransmitir, ServicoTransmissao.Parar, ConvidarParaOGrupo, EscolherGrupo,
-                                       EnvioArquivos.EnvioDeArquivos.Liberado ? EnviarArquivoPara : null),
+                                       EnvioArquivos.EnvioDeArquivos.Liberado ? EnviarArquivoPara : null, () => AbrirFichario(), AbrirInsigniaDe),
             Aba.Grupos => Telas.Grupos(this, Assistir, () => Convites.PedirCriacao(this), () => Convites.PedirConvite(this),
-                                      g => Convites.Convidar(this, g), g => Convites.ConfirmarSaidaDoGrupo(this, g)),
+                                      g => Convites.Convidar(this, g), g => Convites.ConfirmarSaidaDoGrupo(this, g), AbrirInsigniaDe),
             Aba.Cinema => Telas.Cinema(this, TenhoOArquivo, BaixarOFilme, AssistirBaixado, a => Filme.BaixarFilme.Parar(Streemu.Util.JsonSeguro.Texto(a["filme"]) ?? ""), AssistirPelaTransmissao, CriarSessao),
             Aba.Arquivos when EnvioArquivos.EnvioDeArquivos.Liberado => Telas.Arquivos(this, _estadoArquivos, AcoesArquivos(), EnvioArquivos.EnvioDeArquivos.Fluxo, AmigosOnline()),
             Aba.Arquivos => Telas.EmBreve(this, Resource.Drawable.mumu_dormindo, "Arquivos em breve", "Enviar fotos, vídeos e documentos direto para um amigo."),

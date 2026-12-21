@@ -27,11 +27,12 @@ static partial class Telas
         col.AddView(TituloDeSecao(c, "Você"));
         col.AddView(CartaoDoNome(c, trocarApelido, abrirMenuDoAvatar));
         col.AddView(CartaoDoApoio(c, apoiar));
-        // o nível e o fichário só aparecem para a conta liberada (insignias07, a mesma chave do Windows) e com algo para mostrar; o app não decide
-        if (Streemu.Proto.Insignias.FicharioDoApp.Meu is { Vazio: false, Liberada: true } nivel)
+        // o nível já está no cartão do Início: aqui só o atalho para o fichário, e só para a conta liberada (insignias07, a mesma chave do Windows)
+        if (Streemu.Proto.Insignias.FicharioDoApp.Meu is { Liberada: true })
         {
-            col.AddView(TituloDeSecao(c, "Nível"));
-            col.AddView(CartaoDoNivel(c, nivel, abrirFichario));
+            var atalho = Cartao(c);
+            atalho.AddView(LinhaComSeta(c, "Fichário de insígnias", abrirFichario));
+            col.AddView(ComMargemDeCima(c, atalho, 12));
         }
         col.AddView(TituloDeSecao(c, "Aparência"));
         col.AddView(CartaoDaAparencia(c));

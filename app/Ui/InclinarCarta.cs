@@ -23,8 +23,9 @@ sealed class InclinarCarta : Java.Lang.Object, ISensorEventListener
     const float Alcance = 3.5f;           // m/s² de inclinação lateral que levam ao deslocamento máximo
 
     readonly View _moldura;
-    readonly View _arte;
-    readonly Luz _luz;
+    readonly View? _arte;
+    readonly Luz? _luz;
+    readonly Action<float, float>? _mover;
     readonly SensorManager _gerente;
     readonly Sensor _sensor;
     readonly float _dx, _luzPx;
@@ -43,16 +44,23 @@ sealed class InclinarCarta : Java.Lang.Object, ISensorEventListener
         _arte.ScaleX = _arte.ScaleY = 1.04f;   // sobra de borda para o deslize não mostrar o fundo da moldura (a moldura recorta)
     }
 
+    InclinarCarta(View palco, Action<float, float> mover, SensorManager gerente, Sensor sensor) { _moldura = palco; _mover = mover; _gerente = gerente; _sensor = sensor; }
+
+    /// <summary>A mesma leitura, entregue a quem desenha por conta própria (o motor da insígnia grande): <paramref name="mover"/> recebe x e y de -1 a 1, só quando o celular se mexeu.</summary>
+    public static void Ligar(Activity tela, View palco, Action<float, float> mover) => Ligar(tela, palco, (g, s) => new InclinarCarta(palco, mover, g, s));
+
     /// <summary>Liga a resposta à inclinação à moldura da arte (primeiro filho = a imagem). Sem sensor ou com as animações do sistema desligadas, não faz nada.</summary>
-    public static void Ligar(Activity tela, FrameLayout moldura)
+    public static void Ligar(Activity tela, FrameLayout moldura) { if (moldura.ChildCount > 0) Ligar(tela, moldura, (g, s) => new InclinarCarta(moldura, moldura.GetChildAt(0)!, g, s)); }
+
+    static void Ligar(Activity tela, View moldura, Func<SensorManager, Sensor, InclinarCarta> criar)
     {
         try
         {
-            if (!Tema.AnimacoesLigadas(tela) || moldura.ChildCount == 0) return;
+            if (!Tema.AnimacoesLigadas(tela)) return;
             if (tela.GetSystemService(Context.SensorService) is not SensorManager gerente) return;
             var sensor = gerente.GetDefaultSensor(SensorType.Accelerometer);
             if (sensor == null) return;
-            var m = new InclinarCarta(moldura, moldura.GetChildAt(0)!, gerente, sensor);
+            var m = criar(gerente, sensor);
             moldura.ViewAttachedToWindow += (_, _) => m.Anexou(true);
             moldura.ViewDetachedFromWindow += (_, _) => m.Anexou(false);
             if (moldura.IsAttachedToWindow) m.Anexou(true);
@@ -106,9 +114,10 @@ sealed class InclinarCarta : Java.Lang.Object, ISensorEventListener
         if (Math.Abs(alvoX - _fx) < ZonaMorta && Math.Abs(alvoY - _fy) < ZonaMorta) return;   // celular parado: não redesenha
         _fx += (alvoX - _fx) * 0.5f; _fy += (alvoY - _fy) * 0.5f;
         // a tela espelha o eixo x do aparelho: inclinar para a direita faz a arte ir um pouco para a esquerda
-        _arte.TranslationX = -_fx * _dx;
+        if (_mover != null) { _mover(_fx, -_fy); return; }
+        _arte!.TranslationX = -_fx * _dx;
         _arte.TranslationY = _fy * _dx;
-        _luz.Mover(_fx * _luzPx, -_fy * _luzPx);
+        _luz!.Mover(_fx * _luzPx, -_fy * _luzPx);
     }
 
     /// <summary>O brilho: um gradiente radial branco bem fraco que só muda de lugar (o shader é criado uma vez; mover é só deslocar o canvas).</summary>

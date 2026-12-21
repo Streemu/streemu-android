@@ -1,0 +1,201 @@
+/* Motor Costura: peças visuais das cartas. Medidas em cqw (1% da largura da carta). Dentro do app esta folha só vale no shadow root da carta (motor-costura.js, noApp). */
+:host{--poca:#b79cff;--sombra:#130c29;display:block;font:15px/1.5 "Nunito","Segoe UI",system-ui,sans-serif}.cena,.cena *{box-sizing:border-box}
+.cena{--cs-px:0;--cs-py:0;--cs-d:0;--k:0;position:relative;aspect-ratio:5/7;perspective:1100px;container-type:inline-size;touch-action:none;cursor:var(--cursor-carta,pointer)}
+.aura,.aura>*,.giro,.face,.face>*,.jan>*,.cam>*{position:absolute;inset:0}
+.giro{transform-style:preserve-3d;transform:rotateX(calc(var(--cs-py)*-12deg)) rotateY(calc(var(--cs-px)*14deg + var(--v,0deg)))}
+.virando .giro{transition:transform .7s cubic-bezier(.3,1.25,.5,1)}
+.virada{--v:180deg}
+.face{border-radius:5.5cqw;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.verso{transform:rotateY(180deg)}
+svg{display:block;width:100%;height:100%;overflow:visible}img{width:100%;height:100%;display:block;object-fit:cover;-webkit-user-drag:none}
+.mold,.cantos{border-radius:5.5cqw;overflow:hidden}
+.mold{background:var(--pano);box-shadow:0 2cqw 5cqw rgba(8,4,22,.42)}.mold::after{content:"";position:absolute;inset:0;border-radius:5.5cqw;box-shadow:inset 0 .6cqw .7cqw rgba(255,255,255,.3),inset 0 -1cqw 1.3cqw rgba(10,5,30,.5)}
+.jan{left:5.2%!important;top:3.9%!important;width:89.6%;height:89.6%;right:auto!important;bottom:auto!important;border-radius:3.4cqw;overflow:hidden}
+.poco{pointer-events:none;border-radius:3.4cqw;box-shadow:inset 0 1.4cqw 3cqw rgba(8,4,22,.75),inset 0 0 0 .5cqw rgba(10,5,28,.65)}
+.solta{overflow:visible;clip-path:inset(-30% -30% 0 -30% round 0 0 3.4cqw 3.4cqw)}
+.cam{transform:translate(calc(var(--cs-px)*var(--z)*1cqw),calc(var(--cs-py)*var(--z)*1cqw)) scale(calc((1 + max(var(--z),-1*var(--z))*.022)*var(--e,1)));transform-origin:var(--ox,50%) var(--oy,50%)}
+.et{inset:auto auto 3% 50%!important;transform:translateX(-50%);white-space:nowrap;display:flex;gap:2.4cqw;align-items:center;font:800 6cqw/1 "Baloo 2","Trebuchet MS",sans-serif;padding:2.5cqw 5cqw;background:#fff6e6;color:#2b2744;border-radius:1.4cqw;outline:.35cqw dashed #c9a66a;outline-offset:-1cqw;box-shadow:0 .8cqw 1.5cqw rgba(10,5,28,.5);pointer-events:none}.et i{font-style:normal;font-size:3.7cqw;color:#b0701a}
+.jac{pointer-events:none;background-size:27cqw 27cqw;opacity:calc(.03 + var(--cs-d)*.3)}
+.cet{pointer-events:none}.cet.ca{background:repeating-linear-gradient(45deg,rgba(230,222,255,.7) 0 .24cqw,transparent .24cqw .75cqw);opacity:calc(.15 + max(0,var(--cs-px))*.8)}.cet.cb{background:repeating-linear-gradient(-45deg,rgba(206,226,255,.7) 0 .24cqw,transparent .24cqw .75cqw);opacity:calc(.15 + max(0,-1*var(--cs-px))*.8)}
+.luz{inset:-24% -24% -15%!important;background:radial-gradient(closest-side,color-mix(in srgb,var(--poca) 85%,transparent) 40%,color-mix(in srgb,var(--poca) 40%,transparent) 70%,transparent);opacity:.7;transition:opacity .5s}
+.som{transform:translate(calc(var(--cs-px)*-5cqw),calc(var(--cs-py)*-3cqw + 1cqw))}
+.ore{transform-box:view-box}.ore.e{transform-origin:24% 2%;animation:ore 7s ease-in-out infinite}.ore.d{transform-origin:76% 2%;animation:ore 9s ease-in-out 2s infinite}@keyframes ore{0%,88%,96%,100%{transform:rotate(0)}91%{transform:rotate(-5deg)}93%{transform:rotate(2deg)}}
+/* ultrarara: a luz apaga. Só opacidade muda; a fosforescência acende rápido e demora a sumir */
+.esc,.fos,.acesa{pointer-events:none;opacity:0}.esc{transition:opacity .16s}.fos{transition:opacity 2.2s ease-out}.acesa{transition:opacity .5s}
+.esc.q{background:radial-gradient(ellipse 60% 42% at var(--fx,50%) var(--fy,50%),rgba(16,24,66,.08) 10%,rgba(9,12,40,.66) 60%,rgba(5,6,24,.93))}
+.esc.p{background:rgba(5,6,24,.72);border-radius:5.5cqw}
+.ap .esc,.ap .acesa{opacity:1}.ap .fos{opacity:1;transition:opacity .7s .12s}.ap .luz{opacity:.22}
+.fos.j{background-size:25cqw 25cqw;-webkit-mask:radial-gradient(ellipse var(--rw,47%) var(--rh,42%) at var(--rx,50%) var(--ry,47%),transparent 82%,#000);mask:radial-gradient(ellipse var(--rw,47%) var(--rh,42%) at var(--rx,50%) var(--ry,47%),transparent 82%,#000)}
+.acesa.h{background:radial-gradient(circle at var(--fx,50%) var(--fy,50%),rgba(205,238,255,.62),rgba(120,190,255,.22) 25%,transparent 46%);mix-blend-mode:screen}.ap .acesa.h{animation:res 4.5s ease-in-out infinite alternate}@keyframes res{from{opacity:.72}to{opacity:1}}
+.cord{position:absolute;inset:0 auto auto 82%!important;width:13%;height:27%;padding:0;border:0;background:none;cursor:pointer;z-index:2;transform-origin:50% 0;transform:rotate(calc(var(--cs-px)*-9deg))}.cord svg{transition:transform .25s}.cord:hover svg{transform:translateY(2%)}
+/* única: mexer na carta costura a constelação */
+.const .l1{stroke-dasharray:1;stroke-dashoffset:calc(1 - var(--k))}
+.pt{opacity:calc(.3 + clamp(0,(var(--k) - var(--em))*9,1)*.7);transform-box:fill-box;transform-origin:center}.ok .pt{animation:pu 3.4s ease-in-out infinite}.ok .pt:nth-child(2n){animation-delay:-1.7s}@keyframes pu{50%{transform:scale(1.45)}}
+.brasa{pointer-events:none;opacity:0;transition:opacity .9s}.ok .brasa{opacity:1}
+.sil{inset:-27% -20% 0!important;background:var(--sombra);-webkit-mask:var(--m) center bottom/100% 100% no-repeat;mask:var(--m) center bottom/100% 100% no-repeat;transform-origin:50% 100%;animation:bal 7s ease-in-out infinite alternate}@keyframes bal{from{transform:rotate(-2.5deg)}to{transform:rotate(2.5deg)}}
+.som.vivo{transform:translate(calc(var(--cs-sx,0)*-7cqw),calc(var(--cs-sy,0)*-4cqw + 1cqw))}
+/* verso: o forro e a etiqueta de roupa */
+.verso .mold{background:var(--pano)}.forro{background-size:22cqw 22cqw;opacity:.2;border-radius:5.5cqw}
+.tag{inset:24% 17% auto!important;background:#fff6e6;color:#2b2744;border-radius:1.2cqw;padding:9cqw 6cqw 7cqw;text-align:center;box-shadow:0 1cqw 2.5cqw rgba(5,3,20,.5)}.tag::before{content:"";position:absolute;inset:2.2cqw 3cqw auto;border-top:.7cqw dashed #c98f2e}
+.tag b{display:block;font:800 7.4cqw/1.1 "Baloo 2","Trebuchet MS",sans-serif}.tag small{font-size:3.7cqw;color:#7a5a24}.tag p{all:unset;display:block;font-size:5cqw;line-height:1.35;margin:4cqw 0}.tag div{display:flex;justify-content:center;gap:4cqw;border-top:.3cqw solid #d9c49c;padding-top:4cqw}.tag div svg{width:9cqw;height:9cqw}.tag em{display:block;font-style:normal;font-size:3.7cqw;line-height:1.4;margin-top:2.5cqw}
+@media(prefers-reduced-motion:reduce){.cena:not(.sempre) *{animation:none!important}}
+/* modo leve do app (live no ar, jogo em tela cheia): nada anima sozinho */
+.leve *{animation:none!important;transition:none!important}
+.som.timida{transform:translate(calc(var(--cs-px)*-6cqw),calc(8cqw - var(--cs-d)*8cqw))}.fio{pointer-events:none;overflow:hidden;opacity:calc(var(--cs-d)*.95)}.fio>.fb{width:220%;height:100%;background:linear-gradient(105deg,transparent 38%,rgba(255,250,225,.85) 50%,transparent 62%);transform:translateX(calc(-27.27% + var(--cs-px)*49.09%))}
+.et.esq{left:7%!important;transform:none}.et.dir{left:auto!important;right:7%!important;transform:none}
+/* segredo: camada que só aparece com a carta inclinada. respira: a camada sobe e desce devagar */
+.seg{opacity:clamp(0,(var(--cs-d) - .22)*2,.92)}.res>img{transform-origin:50% 100%;animation:peito 5.5s ease-in-out infinite}@keyframes peito{50%{transform:scale(1.012,1.022)}}
+/* corte carta: o que sai pelos lados da arte termina na borda da carta; só o topo fica livre */
+.solta.carta{clip-path:inset(-30% -5.8% 0 -5.8% round 0 0 3.4cqw 3.4cqw)}
+/* chat da live: fica aceso quando a luz apaga; linha "escuro" só aparece no escuro e "claro" só na luz */
+.cam>.chat{inset:auto;display:flex;flex-direction:column;gap:.7cqw;align-items:flex-start;font:600 2.7cqw/1.2 "Baloo 2","Trebuchet MS",sans-serif;color:#f4efff}
+.chat b,.chat p{margin:0;padding:.35cqw 1.3cqw;border-radius:1.2cqw;background:rgba(14,11,34,.62)}.chat b{font-size:2.3cqw;font-weight:800}.chat b:before{content:"";display:inline-block;width:1.4cqw;height:1.4cqw;margin-right:.9cqw;border-radius:50%;background:#ff5470}
+.chat i{font-style:normal;font-weight:800}.chat .escuro{display:none}.ap .chat .escuro{display:block;animation:fala .35s both}.ap .chat .claro{display:none}.ap .chat b,.ap .chat p{background:rgba(14,11,34,.94)}@keyframes fala{from{opacity:0;transform:translateY(40%)}}
+/* ---- foils por camada: só mexem no BRILHO, nunca na cor da arte (blend screen/overlay/soft-light, alfa baixo).
+   Regra de ouro (PC fraco): por quadro só mudam transform e opacity. Cada foil é um contêiner .fo com máscara ESTÁTICA (a camada --m, as áreas poupadas --pp e o limite --ar) e filhos .fb
+   que se movem por transform (ou têm a opacidade trocada). Nada de gradiente, background-position, máscara ou filtro mudando por quadro. A faixa (.fx) é um filho maior, com a máscara da faixa, que desliza ---- */
+.fb{position:absolute;pointer-events:none}.fo>.fb{left:0;top:0;width:100%;height:100%}
+.fo{pointer-events:none;overflow:hidden;-webkit-mask:var(--m) center/cover no-repeat,var(--pp),var(--ar);mask:var(--m) center/cover no-repeat,var(--pp),var(--ar)}
+.fo.fx>.fb{width:230%;height:230%;-webkit-mask:linear-gradient(112deg,transparent 36%,#000 50%,transparent 64%);mask:linear-gradient(112deg,transparent 36%,#000 50%,transparent 64%);transform:translate(calc((var(--cs-px) - 1)*28.26%),calc((var(--cs-py) - 1)*28.26%))}
+.mold{isolation:isolate}.mold>.fo,.et>.fo{position:absolute;inset:0}.et>.fo{border-radius:1.4cqw}
+/* viés: linha de ~0,5 cqw fora da silhueta (--mc = contorno gerado em canvas). O arco-íris (.rb) e o reflexo (.rf) são filhos que deslizam; a máscara não muda */
+.f-vi{display:none;-webkit-mask:var(--mc) 0 0/100% 100% no-repeat,var(--ar);mask:var(--mc) 0 0/100% 100% no-repeat,var(--ar);opacity:.85}.f-vi.pr{display:block}
+.f-vi>.rb{width:200%;height:200%;background:linear-gradient(115deg,#ee6a6a,#e8cc62,#72dd86,#62d4e8,#7488ee,#e072d0,#ee6a6a);transform:translate(calc((var(--cs-px) + 1)*-25%),calc((var(--cs-py) + 1)*-25%))}
+.f-vi>.rf{width:220%;background:linear-gradient(105deg,transparent 42%,rgba(255,255,255,.9) 50%,transparent 58%);transform:translateX(calc((var(--cs-px) - 1)*27.27%))}
+.f-vs{display:none;-webkit-mask:var(--ar);mask:var(--ar);background:var(--ms2) 0 0/100% 100% no-repeat;mix-blend-mode:screen;opacity:calc(.25 + var(--cs-d)*.6)}.f-vs.pr{display:block}
+/* tingido: aquarela pastel em overlay (o matiz da arte não muda). Na moldura é o tecido tingido: o degradê (filho de 200%) desliza com a inclinação; na arte só dentro de uma area e da faixa */
+.f-ti{mix-blend-mode:overlay;opacity:calc(.05 + var(--cs-d)*.4)}
+.f-ti>.fb{background:repeating-linear-gradient(115deg,#ffc2dc 0,#ffe0b8 6%,#fff7b8 12%,#c4f8cc 18%,#b8e9ff 24%,#d0c4ff 30%,#ffc2dc 36%)}
+.mold>.f-ti{opacity:calc(.45 + var(--cs-d)*.3)}
+.mold>.f-ti>.fb{width:200%;height:200%;background:repeating-linear-gradient(115deg,#ffc2dc 0,#ffe0b8 9%,#fff7b8 18%,#c4f8cc 27%,#b8e9ff 36%,#d0c4ff 45%,#ffc2dc 54%);transform:translate(calc((var(--cs-px) + 1)*-25%),calc((var(--cs-py) + 1)*-25%))}
+/* moiré: linhas gravadas em PARES escuro+claro (overlay: a luminância média não sobe). Os anéis são gradientes CSS estáticos (repeating-radial-gradient, sem canvas) em duas camadas de 140% que deslizam em sentidos opostos por transform;
+   a segunda (.f-mb) é nítida só dentro da faixa. --kf escala a força (incomum = sutil) */
+.f-ml{mix-blend-mode:overlay;opacity:calc(.28*var(--kf,1))}
+.f-ml:not(.f-mb)>.fb{left:-20%;top:-20%;width:140%;height:140%}
+.f-ml>.m1{background:repeating-radial-gradient(circle at 50% 48.57%,transparent 0 .5cqw,rgba(12,6,34,.55) .5cqw .6cqw,rgba(255,255,255,.55) .6cqw .7cqw,transparent .7cqw .9cqw)}
+.f-ml>.m2{background:repeating-radial-gradient(circle at 51.43% 50%,transparent 0 .55cqw,rgba(40,0,50,.45) .55cqw .66cqw,rgba(190,230,255,.5) .66cqw .77cqw,transparent .77cqw .96cqw)}
+.f-ml.f-mb>.fb{background:repeating-radial-gradient(circle at 50% 50%,transparent 0 .5cqw,rgba(12,6,34,.55) .5cqw .6cqw,rgba(255,255,255,.55) .6cqw .7cqw,transparent .7cqw .9cqw),repeating-radial-gradient(circle at 50% 50%,transparent 0 .55cqw,rgba(40,0,50,.45) .55cqw .66cqw,rgba(190,230,255,.5) .66cqw .77cqw,transparent .77cqw .96cqw)}
+.f-ml>.m1{transform:translate(calc(var(--cs-px)*10%),calc(var(--cs-py)*10%))}.f-ml>.m2{transform:translate(calc(var(--cs-px)*-10%),calc(var(--cs-py)*-10%))}
+.f-ml.f-mb{mix-blend-mode:soft-light;opacity:calc(.95*var(--kf,1))}
+/* tingido com "giro" (opção do manifesto): a cor gira em volta de um ponto, na camada inteira. Mistura color: troca o matiz e guarda a luz da pintura. Fraca parada, forte ao inclinar. O JS põe o quadrado (left/top/width/height) e os graus (--gx, --gy); por quadro só rotate e opacity.
+   PC fraco e modo leve: sem mistura em camada grande (o mesmo corte dos outros foils); a cor vira um véu fino, que continua girando no econômico.
+   var(--cs-*,var(--*)): o levante da casca web renomeia as variáveis da inclinação para --cs-*; assim a regra vale nos dois, e o nome velho sai depois dele */
+.f-ti.f-gi{mix-blend-mode:color;opacity:calc((.1 + var(--cs-d,var(--d))*.8)*var(--kf,1))}
+.f-gi>.fb{background:repeating-conic-gradient(#ff3d94 0,#ffae1f 18deg,#3fdc7c 36deg,#22b4ff 54deg,#8f5bff 72deg,#ff3d94 90deg);transform:rotate(calc(var(--cs-px,var(--px))*var(--gx)*1deg + var(--cs-py,var(--py))*var(--gy)*1deg))}
+:is(.q-eco,.q-leve,.leve) .f-ti.f-gi{mix-blend-mode:normal;opacity:calc((.05 + var(--cs-d,var(--d))*.17)*var(--kf,1))}
+/* paetê: lantejoulas esparsas em 4 elementos (pares de ângulos opostos), cada um do tamanho do retângulo do foil (o JS põe left/top/width/height e a textura). Cada par pisca numa janela estreita da inclinação (--u),
+   e fica quase apagado no repouso. Só a opacidade muda */
+.f-pa{mix-blend-mode:screen}
+.f-pa>.fb{background-size:100% 100%;background-repeat:no-repeat;opacity:max(.12,clamp(0,calc(1 - max(var(--u),var(--u)*-1)*5),1))}
+.f-pa>.g0{--p:var(--cs-px);--u:calc(max(var(--p),var(--p)*-1) - .3)}
+.f-pa>.g1{--p:calc((var(--cs-px) + var(--cs-py))*.707);--u:calc(max(var(--p),var(--p)*-1) - .55)}
+.f-pa>.g2{--p:var(--cs-py);--u:calc(max(var(--p),var(--p)*-1) - .35)}
+.f-pa>.g3{--p:calc((var(--cs-py) - var(--cs-px))*.707);--u:calc(max(var(--p),var(--p)*-1) - .5)}
+/* textura (foil de arquivo): 3 camadas da mesma imagem, maiores que o contêiner, com tamanho de tile e profundidade próprios. Por quadro só transform (parallax) e opacity (cada camada brilha numa faixa da inclinação); nada segue o mouse.
+   --t = lado do tile em cqw, --ox/--oy = ponto de partida (fração do tile), --fo = opacidade base, --pm = parallax em cqw. A máscara por arquivo (.lum) é em luminância só na 1ª camada da máscara */
+.f-tx{mix-blend-mode:screen;opacity:var(--kf,1)}
+.f-tx.lum{-webkit-mask-mode:luminance,match-source,match-source;mask-mode:luminance,match-source,match-source}
+.f-tx>.fb{left:-14%;top:-14%;width:128%;height:128%;background-repeat:repeat;background-size:calc(var(--t)*1cqw) calc(var(--t)*1cqw);background-position:calc(var(--ox)*var(--t)*1cqw) calc(var(--oy)*var(--t)*1cqw);
+ transform:translate(calc(var(--cs-px)*var(--pm)*1cqw),calc(var(--cs-py)*var(--pm)*1cqw));opacity:calc(var(--fo)*var(--vb,1))}
+.f-tx>.t0{--vb:calc(.55 + var(--cs-d)*.45)}
+.f-tx>.t1{--vb:max(.4,calc(1 - max(var(--cs-px),var(--cs-px)*-1)*.8))}
+.f-tx>.t2{--vb:max(.3,calc(max(var(--cs-py),var(--cs-py)*-1)*1.5))}
+/* foil "irid": troca o MATIZ e guarda a luz da pintura (mix-blend-mode:color; m-hue = só o matiz, mais sutil). A .cam já é contexto de empilhamento (tem transform), então o blend só enxerga a arte da própria camada.
+   Textura de FASE maior que a camada, centrada em --cx/--cy (cqw); a inclinação só translada e gira (compositor, sem repintar a máscara). Parado já tem cor (opacidade base --fo) */
+.f-ir{mix-blend-mode:color;opacity:var(--kf,1)}.f-ir.m-hue{mix-blend-mode:hue}
+.f-ir.lum{-webkit-mask-mode:luminance,match-source,match-source;mask-mode:luminance,match-source,match-source}
+.f-ir>.fb{left:calc(var(--cx)*1cqw - var(--s)*.5cqw);top:calc(var(--cy)*1cqw - var(--s)*.5cqw);width:calc(var(--s)*1cqw);height:calc(var(--s)*1cqw);background-size:100% 100%;background-repeat:no-repeat;transform-origin:50% 50%;
+ transform:translate(calc(var(--cs-px)*var(--pm)*1cqw),calc(var(--cs-py)*var(--pn)*1cqw)) rotate(calc(var(--cs-px)*var(--rx)*1deg + var(--cs-py)*var(--ry)*1deg));opacity:calc(var(--fo)*(.82 + var(--cs-d)*.18))}
+/* sai ao inclinar (protótipo): cópia da camada sob a costura, vista só no anel fora da janela (máscara fixa). Parada: invisível; inclinada: anda contra a inclinação e cresce. Só transform e opacity */
+.sai{pointer-events:none;opacity:calc(clamp(0,(var(--cs-d) - .2)*2.4,1)*var(--ks,1)*var(--es,1))}
+/* por cima da costura (acima:true): a camada de dentro é opaca, então a cópia de fora meio transparente deixaria a costura aparecer através da Mumu e uma emenda na borda da janela. A subida é íngreme (cheia a partir de d = .29): a meia-transparência só dura um instante, no começo do gesto */
+.sai.ac{opacity:calc(clamp(0,(var(--cs-d) - .12)*6,1)*var(--ks,1)*var(--es,1))}
+/* e a sombra da janela some na mesma subida: por cima da costura a Mumu atravessa a borda inteira, e a sombra faria um degrau de brilho na linha da janela */
+.tem-sai.sai-ac .poco{opacity:calc(1 - clamp(0,(var(--cs-d) - .12)*6,1))}
+.face>.sai{inset:-18cqw}.sai>.sai-f{position:absolute;inset:18cqw}
+.sai-j{position:absolute;overflow:visible!important}
+/* a sombra interna da janela (.poco) faria uma linha escura na Mumu que atravessa a borda: some junto com a saída */
+.tem-sai .poco{opacity:calc(1 - var(--cs-d)*.9)}
+/* o MESMO avanço na camada de dentro (.av) e na cópia de fora: uma imagem só, sem borda dupla */
+.av,.sai .cam{translate:calc(var(--cs-px)*var(--ax)*-1cqw) calc(var(--cs-py)*var(--ax)*-1cqw);scale:calc(1 + var(--cs-d)*var(--bs))}
+/* kd / ku: limite de curso da camada (direita / cima), sem variável intermediária (uma herdada que muda a cada quadro refaria o estilo dos filhos). Vale também para a cópia .sai */
+.cam.kd{transform:translate(calc((min(var(--cs-px),0) + max(var(--cs-px),0)*var(--kd,1))*var(--z)*1cqw),calc((max(var(--cs-py),0) + min(var(--cs-py),0)*var(--ku,1))*var(--z)*1cqw)) scale(calc((1 + max(var(--z),-1*var(--z))*.022)*var(--e,1)))}
+.cam.kd.av{translate:calc((min(var(--cs-px),0) + max(var(--cs-px),0)*var(--kd,1))*var(--ax)*-1cqw) calc((max(var(--cs-py),0) + min(var(--cs-py),0)*var(--ku,1))*var(--ax)*-1cqw)}
+/* por cima da costura (acima:true) a base fica ANCORADA: a translação vertical nunca sobe (a base reta do arquivo ficaria acima da borda de baixo da janela e mostraria o fundo entre o moletom e a janela). Quando o avanço é para cima, o topete sobe pelo crescimento a partir da base (origem embaixo): +ax/125 de escala por unidade de inclinação (125 cqw = altura da janela), mais 1 cqw de folga para o parallax da camada. Mesma regra em .av e .sai .cam, senão o fantasma volta */
+.sai-ac .av,.sai-ac .sai .cam{translate:calc(var(--cs-px)*var(--ax)*-1cqw) calc(max(0cqw,var(--cs-py)*var(--ax)*-1cqw) + max(var(--cs-py),0)*1cqw);scale:calc(1 + var(--cs-d)*var(--bs) + max(var(--cs-py),0)*var(--ax)*.008)}
+/* acima + kd/ku: `.cam.kd.av` (0,3,0) vence `.sai-ac .av` (0,2,0) e perderia a âncora da base; esta regra (0,4,0) mantém a âncora e aplica o limite de curso (kd na horizontal, ku no avanço para cima, antes de ancorar) */
+.sai-ac .cam.kd.av{translate:calc((min(var(--cs-px),0) + max(var(--cs-px),0)*var(--kd,1))*var(--ax)*-1cqw) calc(max(0cqw,(max(var(--cs-py),0) + min(var(--cs-py),0)*var(--ku,1))*var(--ax)*-1cqw) + max(var(--cs-py),0)*1cqw);scale:calc(1 + var(--cs-d)*var(--bs) + max(var(--cs-py),0)*var(--ax)*.008)}
+/* partículas fora (protótipo): estrelinhas que nascem na borda da janela e sobem para fora da carta. Laço só de transform/opacity; o estado base é invisível (sem animação, nada aparece) */
+.escapam{pointer-events:none}
+.pf{position:absolute;translate:-50% -50%;opacity:0;animation:pf var(--du,6s) ease-out var(--dl,0s) infinite both}
+@keyframes pf{0%{opacity:0;transform:translate(0,0) scale(.4)}15%{opacity:1}60%{opacity:.9}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(1)}}
+.q-eco .escapam,.q-leve .escapam,.leve .escapam{display:none}
+/* ---- momento "continua" (Mumu brilhante): estados A e B e lente ----
+   Camada, cópia "sai" e partículas com "estado" só aparecem nesse estado; o B liga com a classe est-b da cena (o JS decide pela força da lente, ou pelo movimento no modo estático: nunca pelo clique).
+   A -> B: o B sobe por cima do A (que continua opaco) e só some o A quando o B já cobriu (.32 s depois); B -> A: o A volta na hora e o B desce. Assim nunca há buraco no meio da troca.
+   .sai usa --es (registrada no JS, para poder transitar). No modo leve (.leve) nada transita: a troca é seca */
+.cam[data-estado=a]{opacity:1;transition:opacity 0s}.est-b .cam[data-estado=a]{opacity:0;transition:opacity 0s .32s}
+.cam[data-estado=b],.escapam[data-estado=b]{opacity:0;transition:opacity .32s ease}.est-b .cam[data-estado=b],.est-b .escapam[data-estado=b]{opacity:1}
+.escapam[data-estado=a]{opacity:1;transition:opacity .2s}.est-b .escapam[data-estado=a]{opacity:0}
+.sai[data-estado=a]{--es:1;transition:--es 0s}.est-b .sai[data-estado=a]{--es:0;transition:--es 0s .32s}
+.sai[data-estado=b]{--es:0;transition:--es .32s ease}.est-b .sai[data-estado=b]{--es:1}
+/* lente: o canvas WebGL cobre a imagem do fundo (idêntico a ela com a força 0); a imagem do modo leve (o fundo já curvado) só aparece no estado B e só quando a lente não anima */
+.lente-gl{display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.lente-gl.pr{display:block}
+.cam>.lente-leve{opacity:0;pointer-events:none}
+.leve .lente-gl,.sem-gl .lente-gl{display:none!important}
+.leve.est-b .lente-leve,.sem-gl.est-b .lente-leve{opacity:1}
+@media(prefers-reduced-motion:reduce){.cena:not(.sempre) .lente-gl{display:none!important}.cena.est-b:not(.sempre) .lente-leve{opacity:1}.cena:not(.sempre) :is(.cam,.sai,.escapam)[data-estado]{transition:none!important}}
+/* abertura "buraco-negro": a luz dourada no lugar das mãos (criada pelo JS dentro da janela; só escala e opacidade animam) */
+.pto{position:absolute;width:7cqw;height:7cqw;translate:-50% -50%;border-radius:50%;pointer-events:none;opacity:0;background:radial-gradient(circle,#fffbe6 0 14%,#ffd36e 26%,rgba(255,200,90,.35) 52%,transparent 72%)}
+/* matelassê: só em selos e etiqueta (e, se pedido, na moldura ou numa camada): 5 versões do relevo já iluminado (centro, leste, oeste, norte, sul), cinza ~.5 misturado em soft-light. Só a opacidade muda */
+.f-mm{mix-blend-mode:soft-light}
+i.lv{left:0;top:0;width:100%;height:100%;background-size:100% 100%;background-repeat:no-repeat}
+.lv.l-e{opacity:max(0,var(--cs-px))}.lv.l-w{opacity:max(0,calc(var(--cs-px)*-1))}.lv.l-s{opacity:max(0,var(--cs-py))}.lv.l-n{opacity:max(0,calc(var(--cs-py)*-1))}
+/* o composite precisa vir depois de todo "mask:" (o atalho zera mask-composite): sem isso as camadas somam em vez de se cruzarem e a faixa vira clarão geral */
+.fo[class]{-webkit-mask-composite:source-in;mask-composite:intersect}
+/* ---- costuras por raridade ---- */
+/* rara: 3 versões do reflexo (fases diferentes do tracejado) e a inclinação só troca a opacidade entre elas */
+.cos .rf{--s:calc((var(--cs-px) + var(--cs-py))/2)}
+.cos .rf.r0{opacity:calc((.2 + var(--cs-d)*.8)*(1 - max(var(--s),var(--s)*-1)))}
+.cos .rf.rm{opacity:calc((.2 + var(--cs-d)*.8)*max(0,var(--s)*-1))}
+.cos .rf.rp{opacity:calc((.2 + var(--cs-d)*.8)*max(0,var(--s)))}
+/* faixas (.sd): um elemento HTML por lado da moldura, com o svg do trecho. t, r, b, l = topo, direita, base, esquerda; --nx/--ny = normal para fora do lado */
+.sd{position:absolute;pointer-events:none}
+.sd.s-t{--nx:0;--ny:-1}.sd.s-r{--nx:1;--ny:0}.sd.s-b{--nx:0;--ny:1}.sd.s-l{--nx:-1;--ny:0}
+/* ultrarara (ponto caseado): as pernas de cada lado inclinam juntas (um skew em volta da linha da borda, ~18 graus) para o lado da inclinação; a faixa de brilhos (.cg) acende no lado que pende */
+.sd.cs.s-t,.sd.cg.s-t{transform-origin:50% 17.86%;transform:skewX(calc(var(--cs-px)*18deg))}
+.sd.cs.s-b,.sd.cg.s-b{transform-origin:50% 82.14%;transform:skewX(calc(var(--cs-px)*-18deg))}
+.sd.cs.s-l,.sd.cg.s-l{transform-origin:17.86% 50%;transform:skewY(calc(var(--cs-py)*18deg))}
+.sd.cs.s-r,.sd.cg.s-r{transform-origin:82.14% 50%;transform:skewY(calc(var(--cs-py)*-18deg))}
+.sd.cg.s-t{opacity:calc(.1 + max(0,var(--cs-py)*-1)*.6)}.sd.cg.s-r{opacity:calc(.1 + max(0,var(--cs-px))*.6)}.sd.cg.s-b{opacity:calc(.1 + max(0,var(--cs-py))*.6)}.sd.cg.s-l{opacity:calc(.1 + max(0,var(--cs-px)*-1)*.6)}
+/* única (fio mágico): o lado que pende levita (translate pela normal), a sombra (cópia deslocada) afasta e esmaece; o brilho que corre é o facho cônico .mgh, que o JS gira por transform */
+.sd.mf,.sd.ms{--t:max(0,calc(var(--cs-px)*var(--nx) + var(--cs-py)*var(--ny)))}
+.sd.mf{transform:translate(calc(var(--nx)*var(--t)*.8cqw),calc(var(--ny)*var(--t)*.8cqw))}
+.sd.ms{transform:translate(0,calc(.3cqw + var(--t)*.9cqw));opacity:calc(.8 - var(--t)*.35)}
+.ps{fill:none;stroke:rgba(10,5,30,.5);stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+.pg{fill:none;stroke:hsl(var(--c) 100% 72%);stroke-width:12;opacity:.3;stroke-linecap:round;stroke-linejoin:round}
+.pa{fill:none;stroke:hsl(var(--c) 85% 66%);stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+.face>.mgh{left:-36cqw;top:-16cqw;width:172cqw;height:172cqw;right:auto;bottom:auto;pointer-events:none;transform:rotate(var(--rot,0deg));-webkit-mask:conic-gradient(from -45deg at 50% 50%,transparent 0deg,#000 38deg,#000 52deg,transparent 90deg,transparent 360deg);mask:conic-gradient(from -45deg at 50% 50%,transparent 0deg,#000 38deg,#000 52deg,transparent 90deg,transparent 360deg);opacity:clamp(0,calc((var(--cs-d) - .05)*3),1)}
+.mgh>.in{position:absolute;inset:0;transform:rotate(calc(var(--rot,0deg)*-1))}.mgh .pic{position:absolute;left:36cqw;top:16cqw;width:100cqw;height:140cqw}
+.mgp{pointer-events:none}.pq{position:absolute;left:0;top:0;width:.6cqw;height:.6cqw;margin:-.3cqw 0 0 -.3cqw;border-radius:50%;background:#fff;opacity:0}
+/* foil gerado em canvas depois da abertura (fila do motor): entra com fade-in quando fica pronto */
+/* O que espera o canvas fica display:none até ter .en: a camada só nasce composta já com a imagem (nunca se troca imagem/máscara de um elemento que já está na tela) e entra em fade-in, um foil de cada vez (vez() no JS) */
+.f-pa:not(.en),.f-mm:not(.en),.f-tx:not(.en),.f-ir:not(.en),.sel:not(.en){display:none}
+.en{animation:fi .6s ease-out both}@keyframes fi{from{opacity:0}}
+/* relevo dos selos: HTML próprio por cima da costura (no SVG, a opacidade por quadro repintaria a costura inteira); o canvas do selo é circular, fora do disco é transparente. Posição: o left/top vem inline, centrado pela margem; só right/bottom voltam a auto (anulam o inset:0 de .face>*; este seletor é mais específico). Nada de !important no inset: ele vencia o left/top inline e o relevo caía no canto (0,0) da carta */
+.face>.sel{position:absolute;right:auto;bottom:auto;width:16cqw;height:16cqw;margin:-8cqw 0 0 -8cqw;pointer-events:none;mix-blend-mode:soft-light}
+.sel>.lv{position:absolute}
+/* níveis de qualidade (classe na .cena): sem classe = completo; q-eco = sem partículas, relevo só com a luz fixa, metade do paetê (e ~30 fps no JS); q-leve (PC mais fraco ainda) leva q-eco junto e não corta mais nada: foil, costura, paralaxe e lente seguem vivos. O modo leve (.leve) é outra coisa: só a pessoa o liga */
+/* econômico: nada de mix-blend-mode em camada grande (misturar com o que está embaixo custa raster por quadro numa GPU integrada); vira opacidade simples. Relevo grande (moldura/arte) sai: soft-light não tem equivalente sem mistura. Ouvidos e respiração infinitos também saem */
+.q-eco .f-pa,.q-eco .f-vs,.q-eco .f-tx{mix-blend-mode:normal}.q-eco .f-tx>.t2{display:none}
+/* irid: sem a mistura "color" ele taparia a arte (não há equivalente por opacidade), então o econômico/leve mantém o blend nas faces e corta só os irid marcados fino:true (dobras, fios, pétalas) */
+.q-eco .f-ir.fn{display:none}
+.q-eco .f-ml{mix-blend-mode:normal;opacity:calc(.12*var(--kf,1))}.q-eco .f-ml.f-mb{opacity:min(.4,calc(.4*var(--kf,1)))}
+.q-eco :is(.mold,.cam)>.f-mm{display:none}
+.q-eco :is(.ore,.res>img,.pt){animation:none!important}
+.q-eco .mgp,.q-eco .f-pa>.g1,.q-eco .f-pa>.g3,.q-eco .lv:not(.l-c){display:none}
+/* modo leve do app (a pessoa o liga; no WinForms também a live) e movimento reduzido: foil e costura voltam ao estado neutro. O nível de qualidade leve (PC fraco) NÃO entra aqui */
+.leve :is(.fo,.fio,.cos,.sd,.mgh,.sai,.av,.poco){--cs-px:0;--cs-py:0;--cs-d:0}
+@media(prefers-reduced-motion:reduce){.cena:not(.sempre) :is(.fo,.fio,.cos,.sd,.mgh,.sai,.av,.poco){--cs-px:0;--cs-py:0;--cs-d:0}}
+/* will-change só nos poucos elementos que se movem, e só enquanto a carta se mexe (.mv): camada demais estoura a memória de uma GPU integrada */
+.mv :is(.fb:not(.lv),.sd,.mgh,.mgh>.in,.sai .cam,.av){will-change:transform}

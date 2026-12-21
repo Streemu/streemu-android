@@ -1,0 +1,10 @@
+{
+    "origem":  "Streemu/streemu-dev app/Streemu/Insignias/motor",
+    "commit":  "1dbb53ae6e849eff22e1db7a650f7fa597198320",
+    "sha256":  {
+                   "motor-insignia.js":  "86d5817b2925b97b161bc436ff9388373bd2b87840ade7abdd12a94d9af76cc0",
+                   "motor-insignia.css":  "2aab5d91e7ff7ac531fd7a8cd2e1bcde1015a623181f784a6332386847d5f1e3",
+                   "motor-costura.js":  "372250add44dfd1f089333a394a0362cf31c4827936bf93bec1294e26a5094e0",
+                   "motor-costura.css":  "8d08a91d84430520910459ee97bb9dac866c241a7b7de5d35ae3ce4a6f74a6f0"
+               }
+}

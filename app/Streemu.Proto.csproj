@@ -45,6 +45,9 @@
     <ProjectReference Include="../rede/Streemu.Rede.csproj" />
     <!-- a tela Novidades: embutido no código, como no app Windows. Na pasta Assets o aapt2 falha quando o caminho do clone tem acento ("Área de Trabalho") -->
     <EmbeddedResource Include="NOVIDADES.md" LogicalName="NOVIDADES.md" />
+    <!-- a insígnia grande: o motor do Windows (cópia exata, scripts/sincronizar-motor.ps1) e a página de toque; embutidos pelo mesmo motivo do acento -->
+    <EmbeddedResource Include="Insignias\motor\*.js;Insignias\motor\*.css" LogicalName="insignia/motor/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Insignias\pagina\*" LogicalName="insignia/pagina/%(Filename)%(Extension)" />
     <ProjectReference Include="../cinema/Streemu.Cinema.csproj" />
     <ProjectReference Include="../arquivos/Streemu.Arquivos.csproj" />
     <ProjectReference Include="../acompanhar/Streemu.Acompanhar.csproj" />

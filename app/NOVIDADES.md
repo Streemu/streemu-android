@@ -4,6 +4,12 @@ frases curtas, sem causa técnica e sem nome de pessoa (o arquivo vai para o rep
 PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última versão); quem lança renomeia a seção para a versão.
 -->
 
+## 0.1.33 — 2026-12-21
+- O Início mostra o nível, a insígnia em uso, a moldura e a cor do nome de cada um (para quem tem as insígnias liberadas). Toque no rosto para ver a insígnia.
+- A insígnia grande agora tem os mesmos efeitos do PC: passe o dedo para inclinar, use dois dedos para aproximar e toque para ver o verso.
+- As insígnias do fichário (Em destaque e Insígnias), o cartão de nível e o Início aparecem com a moldura, não só a arte. A moldura chega alguns instantes depois, na primeira vez que a insígnia aparece.
+- A insígnia grande inclina com menos movimento do dedo.
+
 ## 0.1.32 — 2026-12-21
 - Ao sair do app com uma live tocando, ela continua numa janelinha por cima das outras telas; fechar a janelinha para a live.
 - Menos manchas e sem piscar a tela quando a rede falha ao assistir: o app segura o último quadro e só mostra a tela de espera se a queda durar.

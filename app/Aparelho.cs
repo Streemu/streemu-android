@@ -66,6 +66,7 @@ static class Aparelho
                 ["hz"] = Math.Round(hz, 1), ["menor_largura_dp"] = cfg.SmallestScreenWidthDp,
             },
             ["decodificadores"] = Decodificadores(),
+            ["webview"] = WebViewDoAparelho(),
         };
         if (OperatingSystem.IsAndroidVersionAtLeast(31)) o["android"]!["media_performance_class"] = (int)Build.VERSION.MediaPerformanceClass;
         return o;
@@ -77,6 +78,21 @@ static class Aparelho
         ["rede"] = Rede(c), ["energia"] = Energia(c), ["termico"] = Termico(c), ["ram_livre_mb"] = MemoriaMb(c).Livre,
         ["hora_utc"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"), ["fuso"] = TimeZoneInfo.Local.BaseUtcOffset.ToString(),
     };
+
+    /// <summary>
+    /// A WebView decide se a insígnia grande roda o motor (120+) ou fica na arte parada. Ela se atualiza pela Play Store, separada do Android,
+    /// então só o número diz quantos do grupo ficam sem o holográfico (decisão de 2026-12-21: adaptar o motor só se esse número aparecer).
+    /// </summary>
+    static JsonObject? WebViewDoAparelho()
+    {
+        try
+        {
+            var p = Android.Webkit.WebView.CurrentWebViewPackage;
+            if (p == null) return new JsonObject { ["presente"] = false, ["motor_insignias"] = false };
+            return new JsonObject { ["presente"] = true, ["pacote"] = p.PackageName, ["versao"] = p.VersionName, ["motor_insignias"] = Streemu.Proto.Ui.CartaDoMotor.Disponivel() };
+        }
+        catch (Exception) { return null; } // telemetria nunca derruba nada
+    }
 
     static (long Total, long Livre) MemoriaMb(Context c)
     {

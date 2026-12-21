@@ -35,9 +35,11 @@ static class Janela
     /// sobre o app, ícone claro em fundo claro some. Chamar depois do <see cref="BordaABorda"/>, que mexe nas mesmas flags antes do Android 11.
     /// Ex.: <c>Janela.IconesDasBarras(this, fundoClaro: Tema.Atual.Claro);</c>
     /// </summary>
-    public static void IconesDasBarras(Activity a, bool fundoClaro)
+    public static void IconesDasBarras(Activity a, bool fundoClaro) => IconesDasBarras(a.Window!, fundoClaro);
+
+    /// <summary>O mesmo para a janela de um Dialog em tela cheia (depois do Show).</summary>
+    public static void IconesDasBarras(Window w, bool fundoClaro)
     {
-        var w = a.Window!;
         if (OperatingSystem.IsAndroidVersionAtLeast(30))
         {
             int mascara = (int)(WindowInsetsControllerAppearance.LightStatusBars | WindowInsetsControllerAppearance.LightNavigationBars);

@@ -205,7 +205,10 @@ static partial class Telas
         return t;
     }
 
-    static View Pessoa(Context c, string conta, string nick, string estado, Color? corEstado, Action? tocar)
+    /// <summary>
+    /// Uma pessoa da lista. Com <paramref name="abrirInsignia"/> (a chave das insígnias ligada) o nome vai na cor dela e o rosto da insígnia em uso fica ao lado, tocável; sem ele a linha é a de sempre.
+    /// </summary>
+    static View Pessoa(Context c, string conta, string nick, string estado, Color? corEstado, Action? tocar, VisualPublico? visual = null, Action<string, string?>? abrirInsignia = null)
     {
         var linha = Tema.Linha(c);
         linha.SetPadding(Tema.Dp(c, 16), Tema.Dp(c, 10), Tema.Dp(c, 12), Tema.Dp(c, 10));
@@ -217,7 +220,15 @@ static partial class Telas
         textos.SetPadding(Tema.Dp(c, 14), 0, 0, 0);
         var n = Tema.Texto(c, nick, 16, negrito: true);
         n.SetMaxLines(1); n.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
-        textos.AddView(n);
+        if (abrirInsignia != null) NomeColorido.Aplicar(n, visual?.Cor);
+        if (abrirInsignia != null && visual?.Insignia is { } ins)
+        {
+            var rosto = RostoDaInsignia.Tocavel(c, ins, visual.NivelDaMoldura, conta, 30, $"Ver insígnia de {nick}", abrirInsignia);
+            var lpN = Tema.Lp(Tema.Cheio, Tema.Ajusta);
+            lpN.TopMargin = lpN.BottomMargin = -Tema.Dp(c, 6);   // a área de toque tem 44 dp; a sobra fica por cima das linhas vizinhas, que não são tocáveis
+            textos.AddView(new NomeComRosto(c, n, rosto, Tema.Dp(c, 44), Tema.Dp(c, 44)), lpN);
+        }
+        else textos.AddView(n);
         var e = Tema.Texto(c, MenuDoAmigo.Detalhe(conta, estado), 14, corEstado == Tema.AoVivo ? Tema.AoVivo : Tema.TextoApagado);
         e.SetMaxLines(1); e.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
         textos.AddView(e);
