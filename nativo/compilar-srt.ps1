@@ -1,9 +1,14 @@
 ﻿# Compila o libsrt (com criptografia pelo mbedtls) para o Android, com o NDK. Sai em app/lib/<abi>/libsrt.so, que o app empacota.
 # As fontes são baixadas do GitHub nas versões fixadas abaixo, para nativo/fontes (fora do git), e compiladas em nativo/obj.
 # Uso: powershell -File nativo/compilar-srt.ps1   (precisa do NDK, do CMake e do Ninja)
+#      powershell -File nativo/compilar-srt.ps1 -Abis x86_64   (so o do emulador x86_64 do sandbox de DEV; -Emulador soma o x86_64 aos de sempre)
 param(
     [string]$Ndk = "",
     [string[]]$Abis = @("arm64-v8a", "armeabi-v7a"),
+    # Soma o x86_64 ao que sai: so o emulador x86_64 do build DEV usa (app/lib/x86_64). O app de quem usa nunca o leva (ver Streemu.Proto.csproj).
+    [switch]$Emulador,
+    # Onde estao (ou serao baixadas) as fontes do SRT e do mbedtls; por padrao nativo/fontes. Serve para reusar as de outro checkout, sem baixar de novo.
+    [string]$Fontes = "",
     [int]$Api = 26
 )
 $ErrorActionPreference = "Stop"
@@ -11,7 +16,9 @@ $SrtTag = "v1.5.7"
 $MbedTag = "v3.6.8"   # LTS
 
 $raiz = Split-Path -Parent $PSScriptRoot
-$fontes = Join-Path $PSScriptRoot "fontes"
+$FontesDeFora = [bool]$Fontes   # antes da linha de baixo: o PowerShell não diferencia $Fontes de $fontes
+$fontes = if ($Fontes) { $Fontes } else { Join-Path $PSScriptRoot "fontes" }
+if ($Emulador -and ($Abis -notcontains "x86_64")) { $Abis = @($Abis) + "x86_64" }
 $obj = Join-Path $PSScriptRoot "obj"
 if (-not $Ndk) {
     $pasta = Join-Path $env:LOCALAPPDATA "Android\Sdk\ndk"
@@ -23,8 +30,11 @@ Write-Host "NDK: $Ndk"
 
 function Clonar($url, $tag, $destino) {
     if (Test-Path $destino) {
-        $atual = git -C $destino describe --tags 2>$null
-        if ($atual -eq $tag) { return }
+        # o mbedtls tem duas tags no mesmo commit (v3.6.8 e mbedtls-3.6.8): "describe" devolveria so uma e apagaria a fonte certa
+        $atuais = @(git -C $destino tag --points-at HEAD 2>$null)
+        if ($atuais -contains $tag) { return }
+        # pasta passada por -Fontes não é deste script: pode ter trabalho de alguém, então nunca é apagada
+        if ($FontesDeFora) { throw "$destino não está na tag $tag. Ponha a fonte certa nela ou rode sem -Fontes." }
         Remove-Item -Recurse -Force $destino
     }
     # o mbedtls 3.6 precisa do submódulo "framework" até para configurar
@@ -37,6 +47,15 @@ Clonar "https://github.com/Haivision/srt.git" $SrtTag (Join-Path $fontes "srt")
 
 function Invoke-CMakeStep([string[]]$a) { & cmake @a; if ($LASTEXITCODE -ne 0) { throw "cmake falhou: $a" } }
 
+# O cache do CMake guarda a pasta da fonte: trocar de -Fontes com o obj antigo daria "source does not match". Só apaga dentro de nativo/obj.
+function Limpar-CacheDeOutraFonte($build, $fonte) {
+    $cache = Join-Path $build "CMakeCache.txt"
+    if (-not (Test-Path $cache)) { return }
+    $linha = Select-String -LiteralPath $cache -Pattern '^CMAKE_HOME_DIRECTORY:INTERNAL=(.*)$' | Select-Object -First 1
+    $antes = if ($linha) { $linha.Matches[0].Groups[1].Value } else { "" }
+    if ($antes -ne (Resolve-Path $fonte).Path.Replace('\', '/')) { Remove-Item -Recurse -Force $build }
+}
+
 foreach ($abi in $Abis) {
     $comum = @("-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_TOOLCHAIN_FILE=$toolchain",
                "-DANDROID_ABI=$abi", "-DANDROID_PLATFORM=android-$Api", "-DANDROID_STL=c++_static",
@@ -45,12 +64,14 @@ foreach ($abi in $Abis) {
 
     # mbedtls estático, só a biblioteca (sem testes nem programas)
     $bm = Join-Path $obj "$abi\mbedtls"
+    Limpar-CacheDeOutraFonte $bm (Join-Path $fontes "mbedtls")
     Invoke-CMakeStep ($comum + @("-S", (Join-Path $fontes "mbedtls"), "-B", $bm, "-DCMAKE_INSTALL_PREFIX=$prefixo",
                       "-DENABLE_TESTING=OFF", "-DENABLE_PROGRAMS=OFF", "-DUSE_SHARED_MBEDTLS_LIBRARY=OFF", "-DUSE_STATIC_MBEDTLS_LIBRARY=ON"))
     Invoke-CMakeStep @("--build", $bm, "--target", "install")
 
     # srt compartilhado (libsrt.so), com o mbedtls e o libc++ dentro: o app só carrega este arquivo
     $bs = Join-Path $obj "$abi\srt"
+    Limpar-CacheDeOutraFonte $bs (Join-Path $fontes "srt")
     Invoke-CMakeStep ($comum + @("-S", (Join-Path $fontes "srt"), "-B", $bs, "-DCMAKE_INSTALL_PREFIX=$prefixo", "-DCMAKE_PREFIX_PATH=$prefixo",
                       "-DENABLE_ENCRYPTION=ON", "-DUSE_ENCLIB=mbedtls",
                       # caminhos diretos: o toolchain do Android restringe o find_package ao sysroot e o FindMbedTLS do SRT não acharia o prefixo.

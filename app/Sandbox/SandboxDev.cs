@@ -85,11 +85,12 @@ static class SandboxDev
             case "entrar": return await Exclusivo(() => EntrarAsync(c, i.GetStringExtra("contrato") ?? i.GetStringExtra("sandbox")));
             case "sair": return await Exclusivo(() => SairAsync(c));
             case "estado": return Estado();
+            case "capacidade": return Capacidade(c);
             case "grupo": return await Exclusivo(() => TrocarGrupoAsync(i.GetStringExtra("grupo")));
             case "cinema_anfitriao": return await CinemaAnfitriaoAsync(c, i.GetStringExtra("arquivo"));
             case "cinema_assistir": return await CinemaAssistirAsync(c, i.GetStringExtra("anfitriao"));
             case "cinema_tocar" or "cinema_pausar" or "cinema_pular" or "cinema_sair": return ComandoDeCinema(acao, i.GetIntExtra("s", 0));
-            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: ping, entrar, sair, estado, grupo, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair.");
+            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: ping, entrar, sair, estado, capacidade, grupo, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair.");
             default: return Falha("acao_desconhecida", "Não existe a ação '" + acao + "'.");
         }
     }
@@ -197,6 +198,25 @@ static class SandboxDev
     }
 
     // ---------------------------------------------------------------------------------------------------------------- estado e grupo
+
+    /// <summary>
+    /// O que o aparelho diz tocar pela transmissão do Cinema (o mesmo JSON do <c>filme_stream_quero</c>) e, ao lado, todos os decodificadores H.264 do sistema com o que o filtro usa
+    /// (hardware ou não). Serve para ver por que um aparelho recebe "não toca no seu aparelho"; só lê, não muda nada.
+    /// </summary>
+    static JsonObject Capacidade(Context c)
+    {
+        var h264 = new JsonArray();
+        foreach (var info in new Android.Media.MediaCodecList(Android.Media.MediaCodecListKind.RegularCodecs).GetCodecInfos() ?? Array.Empty<Android.Media.MediaCodecInfo>())
+        {
+            if (info.IsEncoder || !(info.GetSupportedTypes() ?? Array.Empty<string>()).Any(t => t.Equals("video/avc", StringComparison.OrdinalIgnoreCase))) continue;
+            var o = new JsonObject { ["nome"] = info.Name };
+#pragma warning disable CA1416
+            if (OperatingSystem.IsAndroidVersionAtLeast(29)) { o["hardware"] = info.IsHardwareAccelerated; o["so_software"] = info.IsSoftwareOnly; }
+#pragma warning restore CA1416
+            h264.Add(o);
+        }
+        return new JsonObject { ["ok"] = true, ["api"] = (int)Android.OS.Build.VERSION.SdkInt, ["capacidade"] = CapacidadeAparelho.Json(c), ["decodificadores_h264"] = h264 };
+    }
 
     static JsonObject Estado()
     {
