@@ -30,12 +30,13 @@ public sealed class PlayerStream : IPlayerFilme
     CacheTs? _ultima;          // a época mais nova
     IDisposable? _leitorUltima;
     CacheTs? _tocando;         // o cache que o ExoPlayer lê agora
+    CacheTs? _trechoAnterior;  // sob _g: o começo da época atual, de antes de o SRT cair e voltar (o player ainda o toca)
+    readonly RitmoDeReconexao _ritmo = new();
     double _base;              // PTS (s do filme) em que a fonte atual começou: posição do filme = _base + posição do ExoPlayer
     double _inicioPts = double.NaN;
     int _epoca = -1, _irGen, _aberturas;
-    readonly System.Diagnostics.Stopwatch _pediu = new();
-    CacheTs? _pediuNaEpoca;
-    readonly System.Diagnostics.Stopwatch _pediuNaEpocaEm = new();
+    long _buracoLogadoEm = long.MinValue / 2;   // a Sessao repete o Ir: o aviso do buraco não pode virar uma linha por tentativa
+    readonly PedidosDeRecarga _pedidos = new();
 
     /// <summary>Logcat e log do app: só o log do app vai para a telemetria, e o congelamento de 23/11 num celular de espectador ficou sem prova porque isto só ia para o Logcat.</summary>
     static void Registrar(string mensagem)
@@ -79,7 +80,32 @@ public sealed class PlayerStream : IPlayerFilme
     // ------------------------------------------------------------------ épocas
 
     /// <summary>O anfitrião abriu o envio num ponto novo (<c>filme_stream_epoca</c>): lê o SRT dela para um cache novo. Números velhos são ignorados.</summary>
-    public void Epoca(int numero, double pos, int porta, string senha) => Epoca(numero, pos, c => new LeitorSrt(porta, senha, c));
+    public void Epoca(int numero, double pos, int porta, string senha) =>
+        Epoca(numero, pos, c => new LeitorSrt(() => new ConexaoSrt(porta, senha), c, new Retomada(NovoCache, novo => ContinuarEpoca(numero, novo), TemOFim, _ritmo)));
+
+    CacheTs NovoCache() => new(_pasta, LimiteRam, CapArquivo);
+
+    /// <summary>A menos de 5 s do fim do filme o fluxo acabou de propósito (o mesmo corte do Windows). Sem a duração, não dá para saber: vale como queda.</summary>
+    bool TemOFim(CacheTs c) => Duracao > 0 && c.PtsMax >= Duracao - 5;
+
+    /// <summary>
+    /// O SRT caiu no meio da época e voltou: o que chega agora está num cache novo, que passa a ser o de procurar. O player continua no velho até o ponto dele existir no novo; se o novo começa depois desse
+    /// ponto, o anfitrião abre outra época sozinho. Falso se a época já mudou.
+    /// </summary>
+    bool ContinuarEpoca(int numero, CacheTs novo)
+    {
+        lock (_g)
+        {
+            if (_fechado || numero != _epoca) return false;
+            var velha = _ultima;
+            _ultima = novo;
+            if (velha != null && velha == _tocando) _trechoAnterior = velha;
+            else if (velha != null) velha.Dispose();
+        }
+        int gen = _irGen;
+        if (_tocando != null) _ = Task.Run(() => SeguirEpocaAsync(novo, gen));
+        return true;
+    }
 
     /// <summary>Igual, com quem escreve o cache escolhido por quem chama (o teste escreve de um arquivo).</summary>
     public void Epoca(int numero, double pos, Func<CacheTs, IDisposable?> leitor)
@@ -90,7 +116,8 @@ public sealed class PlayerStream : IPlayerFilme
         {
             if (numero <= _epoca) return;
             _epoca = numero;
-            c = new CacheTs(_pasta, LimiteRam, CapArquivo);
+            c = NovoCache();
+            _trechoAnterior = null;
             l = leitor(c);
             _leitorUltima?.Dispose();
             var velha = _ultima;
@@ -113,18 +140,28 @@ public sealed class PlayerStream : IPlayerFilme
         try
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            while (!_fechado && gen == _irGen && sw.ElapsedMilliseconds < 12000)
+            bool avisouBuraco = false;
+            while (!_fechado && gen == _irGen && sw.ElapsedMilliseconds < 60000)   // o trecho novo pode começar dezenas de s à frente do ponto; acaba antes se vier outro cache
             {
                 var velha = _tocando;
                 if (velha == null || velha == nova) return;
+                lock (_g) if (_ultima != nova) return;   // já veio outra: esta pode estar fechada
                 if (velha.Terminou)
                 {
                     double pos = await PosicaoAsync();
-                    if (nova.Procurar(pos, out long kp, out double kf) == CacheTs.Lugar.Pronto && gen == _irGen)
+                    var r = nova.Procurar(pos, out long kp, out double kf);
+                    if (r == CacheTs.Lugar.Pronto && gen == _irGen)
                     {
                         Registrar(FormattableString.Invariant($"FILME a época anterior acabou em {pos:F1} s: passando para a nova."));
                         await Reabrir(nova, kp, kf, pos, gen);
                         return;
+                    }
+                    if (r == CacheTs.Lugar.Buraco && !avisouBuraco)
+                    {
+                        // o trecho de antes da queda já não recebe nada (o player ainda toca o que ele guardou), e o ponto de agora cai num buraco do trecho novo: quando o player esgotar o
+                        // velho o erro da Sessao passa de 1 s e o Ir dela (que cancela este laço pelo _irGen) decide: esperar o fim do buraco ou pedir recarga
+                        avisouBuraco = true;
+                        Registrar(FormattableString.Invariant($"FILME o trecho de antes da queda parou de receber; o ponto {pos:F1} s cai num buraco do trecho novo (imagem só em {kf:F1} s): o Ir da Sessão decide."));
                     }
                 }
                 await Task.Delay(150);
@@ -144,25 +181,28 @@ public sealed class PlayerStream : IPlayerFilme
         int gen = Interlocked.Increment(ref _irGen);
         s += _p.FolgaIrS;   // o pulo do ExoPlayer leva ~1 s até READY: mira à frente nesse tanto (só tocando)
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        var plano = new PlanoDoIr(s, 0, _pedidos);   // a decisão (ponto do relógio, buraco, pedidos de recarga) é do plano, que o teste também roda
         string? avisou = null;
         while (!_fechado && gen == _irGen)
         {
             CacheTs? c; lock (_g) c = _ultima;
             if (c != null)
             {
-                var r = c.Procurar(s, out long pos, out double kf);
-                if (r == CacheTs.Lugar.Pronto) { await Reabrir(c, pos, kf, s, gen); return; }
-                // só pede depois de a época atual ter mandado dados que não têm o ponto, e uma vez por época: época ainda abrindo (nenhum byte; o anfitrião recomprimindo um 4K
-                // pesado leva vários s) ou pausada esperando só alimentava o laço de épocas do anfitrião (caso de 22/11, um pedido a cada 4 s)
-                bool temDados = c.Bytes > 0 && !double.IsNaN(c.PtsMax);
-                // o anfitrião pode adiar ou descartar o pedido (época recém-aberta): vale pedir de novo na mesma época depois de 6 s, em vez de esperar os 15 s do fim (caso de 23/11)
-                bool jaPediu = ReferenceEquals(c, _pediuNaEpoca) && _pediuNaEpocaEm.IsRunning && _pediuNaEpocaEm.ElapsedMilliseconds < 6000;
-                if (temDados && !jaPediu && ((r == CacheTs.Lugar.Antes && sw.ElapsedMilliseconds > 2000) || sw.ElapsedMilliseconds > 12000))
+                CacheTs? antes; lock (_g) antes = _trechoAnterior;
+                var p = plano.Proximo(c, antes, sw.ElapsedMilliseconds, _p.QuerTocar);
+                if (p.NoBuraco && Environment.TickCount64 - _buracoLogadoEm > 5000)
                 {
-                    _pediuNaEpoca = c; _pediuNaEpocaEm.Restart();
-                    PedirRecarregar($"o ponto {s:F1} s {(r == CacheTs.Lugar.Antes ? "ficou antes do que chegou" : "não chegou em 12 s")}");
+                    _buracoLogadoEm = Environment.TickCount64;   // a Sessao repete o Ir: uma linha, não uma por tentativa
+                    Registrar(FormattableString.Invariant($"FILME o ponto {p.Ponto:F1} s caiu num buraco do que chegou ({(double.IsNaN(p.FimDoBuraco) ? "o quadro-chave de depois ainda não veio" : $"volta a ter imagem em {p.FimDoBuraco:F1} s")})."));
                 }
-                avisou ??= $"o ponto {s:F1} s ainda não chegou (cache: {c.PrimeiraChave:F1} a {c.PtsMax:F1} s)";
+                if (p.Acao == PlanoDoIr.Acao.Abrir)
+                {
+                    await Reabrir(p.Cache!, p.Pos, p.Chave, p.Ponto, gen);
+                    if (p.Cache != c) _ = Task.Run(() => SeguirEpocaAsync(c, gen));   // aberto no trecho de antes da queda: este Ir cancelou quem passaria dele para o novo
+                    return;
+                }
+                if (p.Acao == PlanoDoIr.Acao.Recarregar) PedirRecarregar(p.Motivo!);
+                avisou = FormattableString.Invariant($"o ponto {p.Ponto:F1} s ainda não chegou (cache: {c.PrimeiraChave:F1} a {c.PtsMax:F1} s)");   // o de agora: o do começo da espera não diz se o fluxo andou
             }
             if (sw.ElapsedMilliseconds > 15000) { Registrar("FILME " + (avisou ?? "sem época") + ": desisti de esperar."); return; }
             await Task.Delay(150);
@@ -171,8 +211,6 @@ public sealed class PlayerStream : IPlayerFilme
 
     void PedirRecarregar(string motivo)
     {
-        if (_pediu.IsRunning && _pediu.ElapsedMilliseconds < 4000) return;
-        _pediu.Restart();
         RecargasPedidas++;
         Registrar("FILME pedindo ao anfitrião para reabrir o envio: " + motivo + ".");
         Recarregar?.Invoke();
@@ -181,6 +219,7 @@ public sealed class PlayerStream : IPlayerFilme
     async Task Reabrir(CacheTs c, long pos, double kf, double s, int gen)
     {
         if (_fechado || gen != _irGen) return;
+        _pedidos.Abriu();
         // o ponto está na fonte que já toca e perto do começo dela: o ExoPlayer só relê o cache do começo da fonte e descarta até o ponto
         if (c == _tocando && s >= _base - 0.001 && s - _base < 6)
         {
@@ -195,7 +234,7 @@ public sealed class PlayerStream : IPlayerFilme
         });
         _aberturas++;
         Registrar(FormattableString.Invariant($"FILME fonte aberta no cache: ponto {s:F2} s, quadro-chave {kf:F2} s (byte {pos}), base {kf:F2}."));
-        if (antigo != null && antigo != c) { bool deMenos; lock (_g) deMenos = antigo != _ultima; if (deMenos) antigo.Dispose(); }
+        if (antigo != null && antigo != c) { bool deMenos; lock (_g) { deMenos = antigo != _ultima; if (deMenos && _trechoAnterior == antigo) _trechoAnterior = null; } if (deMenos) antigo.Dispose(); }
     }
 
     public Task<bool> EsperarIrAsync() => _p.EsperarIrAsync();
@@ -220,7 +259,7 @@ public sealed class PlayerStream : IPlayerFilme
         _fechado = true;
         Interlocked.Increment(ref _irGen);
         CacheTs? a, b; IDisposable? l;
-        lock (_g) { a = _ultima; b = _tocando; l = _leitorUltima; _ultima = null; _leitorUltima = null; }
+        lock (_g) { a = _ultima; b = _tocando; l = _leitorUltima; _ultima = null; _leitorUltima = null; _trechoAnterior = null; }
         l?.Dispose();
         _p.Fechar();
         // o ExoPlayer solta a fonte no Release (já postado); fechar o cache antes só faz a leitura acabar

@@ -4,6 +4,10 @@ frases curtas, sem causa técnica e sem nome de pessoa (o arquivo vai para o rep
 PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última versão); quem lança renomeia a seção para a versão.
 -->
 
+## 0.1.35 — 2026-12-21
+- **Filme pela transmissão, assistindo:** se a conexão cair no meio do filme, o app volta sozinho. E a tela não fica mais preta quando a transmissão demora a chegar.
+- **Filme pela transmissão, transmitindo do celular:** o filme para de recomeçar a cada poucos segundos para quem assiste.
+
 ## 0.1.34 — 2026-12-21
 - **Privacidade no Cinema:** o nome do filme não vai mais no diagnóstico que o app envia.
 

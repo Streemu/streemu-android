@@ -81,8 +81,8 @@ public sealed partial class AnfitriaoCinema
         {
             case "filme_stream_quero": QueroStream(link, m, envio); break;
             case "filme_stream_recarregar":
-                Log.Info($"[filme] {link.PeerNick} não tem o ponto do filme guardado: reabrindo o envio.");
-                envio.Recarregar(link.PeerNick);
+                Log.Info($"[filme] {link.PeerNick} pediu para reabrir o envio (não tem o ponto do filme guardado).");
+                envio.Recarregar(link.SessionId, link.PeerNick);
                 break;
             case "filme_stream_carregado":   // quem assiste pela transmissão já está no ponto do pulo: vira o filme_carregado da Sessão, com o id da ligação
                 ReceberNaSessao(new JsonObject { ["type"] = "filme_carregado", ["filme"] = m["filme"]?.DeepClone(), ["seq"] = m["seq"]?.DeepClone(), ["nome"] = link.PeerNick, ["id"] = link.PeerId });

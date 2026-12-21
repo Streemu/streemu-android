@@ -352,6 +352,8 @@ public sealed class Sessao : IDisposable
                     if (Anfitriao) _meuCarregado = pulo;
                     else _enviar(new JsonObject { ["type"] = "filme_carregado", ["filme"] = Filme, ["seq"] = pulo, ["nome"] = _meuNome, ["id"] = _meuId.Length > 0 ? _meuId : null });
                 }
+                // quem entra com o filme pausado e o envio lento: sem ponto nenhum aberto a tela ficaria preta até alguém dar play (tocando, quem insiste é o CorrigirAsync)
+                while (gen == _gen && !_mpv.Saiu && double.IsNaN(await _mpv.PosicaoAsync()) && gen == _gen) { await _mpv.Ir(pos); await Task.Delay(250); }
                 return;
             }
             if (Sozinho && t <= now)
@@ -413,6 +415,7 @@ public sealed class Sessao : IDisposable
     async Task CorrigirAsync(int gen)
     {
         await Task.Delay(300);
+        bool avisouSemPonto = false;
         while (gen == _gen && Tocando && !_mpv.Saiu)
         {
             long? a0 = _relogio();
@@ -420,7 +423,14 @@ public sealed class Sessao : IDisposable
             long? a1 = _relogio();
             if (double.IsNaN(p)) p = await _mpv.PosicaoAsync();
             if (gen != _gen) break;
-            if (!double.IsNaN(p) && a0 is long x && a1 is long y)
+            if (double.IsNaN(p) && a1 is long agora)
+            {
+                // o player ainda não abriu ponto nenhum (pela transmissão, o envio levou mais que as tentativas do AplicarAsync para alcançar): sem isto a tela ficava preta até um pulo ou uma pausa
+                if (!avisouSemPonto) { avisouSemPonto = true; Log.Info("[filme] o player ainda não tem o ponto do filme; sigo procurando."); }
+                await _mpv.Ir(_pos + (agora - _t) / 1e6 + 0.3);
+                await _mpv.EsperarIrAsync();
+            }
+            else if (!double.IsNaN(p) && a0 is long x && a1 is long y)
             {
                 double esperado = _pos + ((x + y) / 2 - _t) / 1e6;
                 double err = p - esperado;
@@ -433,6 +443,8 @@ public sealed class Sessao : IDisposable
                     Log.Info($"[filme] fora do ponto {err * 1000:N0} ms: pulo.");
                     await _mpv.Velocidade(1.0); _vel = 1;
                     await _mpv.Ir(esperado + 0.3);
+                    // Sem esperar, a conferência seguinte (0,25 s) lia a posição do pulo ainda no meio: no celular ele mira até 2 s à frente, parecia adiantado e pulava de novo sem fim (87 pulos em 22 s, 2026-12-21).
+                    await _mpv.EsperarIrAsync();
                 }
                 else
                 {

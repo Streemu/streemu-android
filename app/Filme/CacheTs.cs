@@ -38,6 +38,9 @@ public sealed class CacheTs : IDisposable
     byte[]? _pat, _pmt;
     readonly List<(double Pts, long Pos)> _chaves = new();
     double _ptsMax = double.NaN, _primeiroPts = double.NaN;
+    /// <summary>Um salto do carimbo do vídeo maior que isto, entre o que já tinha chegado e o quadro seguinte, é um buraco no que o SRT entregou.</summary>
+    public const double LimiteBuraco = 1.0;
+    readonly List<(double Ini, double Fim, long Pos)> _buracos = new();   // Pos: onde começa o primeiro pacote depois do buraco
     long _pacotes, _foraDeSincronia;
 
     public CacheTs(string pastaTemporaria, long limiteRam = 64L << 20, long capArquivo = 512L << 20)
@@ -201,21 +204,33 @@ public sealed class CacheTs : IDisposable
         return -1;
     }
 
-    public enum Lugar { Pronto, Esperar, Antes }
+    public enum Lugar { Pronto, Esperar, Antes, Buraco }
 
     /// <summary>
     /// O ponto <paramref name="s"/> (s do filme) dá para tocar daqui? <see cref="Lugar.Pronto"/>: há um quadro-chave até ele e o vídeo já chegou nele; devolve a posição do
     /// quadro-chave e o carimbo dele. <see cref="Lugar.Esperar"/>: ainda vai chegar. <see cref="Lugar.Antes"/>: ficou para trás do que o cache tem.
+    /// <see cref="Lugar.Buraco"/>: o ponto cai num trecho que o SRT nunca entregou (queda e volta), ou entre o fim dele e o primeiro quadro-chave que veio depois (a conexão pode voltar
+    /// no meio de um GOP: o primeiro quadro depois do buraco não serve para começar, e abrir do quadro-chave antigo tocaria o buraco com imagem quebrada). <paramref name="pts"/> é o carimbo desse
+    /// primeiro quadro-chave depois do buraco, o fim útil (NaN se ainda não chegou) e <paramref name="pos"/> fica 0. Abrir uma fonte antes do fim útil só faz o player correr até lá e a Sessao pular de novo, em laço.
     /// </summary>
     public Lugar Procurar(double s, out long pos, out double pts)
     {
         lock (_l)
         {
             pos = 0; pts = double.NaN;
+            if (_fechado) return Lugar.Esperar;   // quem procura ainda pode ter a referência de um trecho já trocado: abrir um cache fechado deixa a tela preta
             int i0 = PrimeiraValida();
             if (i0 < 0) return Lugar.Esperar;
             if (s < _chaves[i0].Pts - 0.05) return Lugar.Antes;
             if (double.IsNaN(_ptsMax) || s > _ptsMax) return Lugar.Esperar;
+            long ini = _ram != null ? 0 : Math.Max(0, _cabeca - CapArquivo);
+            foreach (var b in _buracos)
+            {
+                if (b.Pos < ini || s <= b.Ini) continue;
+                double fimUtil = double.NaN;
+                foreach (var k in _chaves) if (k.Pos >= b.Pos) { fimUtil = k.Pts; break; }
+                if (double.IsNaN(fimUtil) || s < fimUtil - 0.001) { pts = fimUtil; return Lugar.Buraco; }
+            }
             int escolhida = i0;
             for (int i = i0; i < _chaves.Count && _chaves[i].Pts <= s + 0.001; i++) escolhida = i;
             pos = _chaves[escolhida].Pos; pts = _chaves[escolhida].Pts;
@@ -272,6 +287,14 @@ public sealed class CacheTs : IDisposable
         double s = pts / 90000.0;
         if (double.IsNaN(_primeiroPts)) _primeiroPts = s;
         if (!video) return;
+        // o SRT em modo live descarta o que não é lido a tempo: depois de uma queda, o que chega pode começar dezenas de s à frente do que veio antes. Compara com o MÁXIMO até
+        // então (não com o quadro anterior): os B-frames chegam fora de ordem e um recuo de alguns quadros não é buraco. Só o vídeo: o áudio de um filme pode ser esparso.
+        if (!double.IsNaN(_ptsMax) && s - _ptsMax > LimiteBuraco)
+        {
+            long anel = _ram != null ? 0 : Math.Max(0, _cabeca - CapArquivo);
+            _buracos.RemoveAll(b => b.Pos < anel);   // os que saíram do anel
+            _buracos.Add((_ptsMax, s, pos));
+        }
         if (double.IsNaN(_ptsMax) || s > _ptsMax) _ptsMax = s;
         if (rai && (_chaves.Count == 0 || _chaves[^1].Pos < pos)) _chaves.Add((s, pos));
     }

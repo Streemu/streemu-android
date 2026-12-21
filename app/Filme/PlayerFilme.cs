@@ -31,6 +31,9 @@ public sealed class PlayerFilme : Java.Lang.Object, IPlayerListener, Streemu.Fil
 
     public bool Saiu => _saiu;
 
+    /// <summary>O player foi mandado tocar (não pausar): o relógio do filme anda, mesmo que a imagem ainda não.</summary>
+    public bool QuerTocar => _querTocar;
+
     double _atrasoPartidaS = 0.25;   // média móvel do que o ExoPlayer leva entre PlayWhenReady=true e a posição andar de fato
     public double AtrasoPartidaS => _atrasoPartidaS;
     /// <summary>

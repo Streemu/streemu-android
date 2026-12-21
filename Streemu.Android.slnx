@@ -30,4 +30,10 @@
   <Folder Name="/testes/Acompanhar/">
     <Project Path="testes/Acompanhar/Acompanhar.Testes.csproj" />
   </Folder>
+  <Folder Name="/testes/FilmeEpoca/">
+    <Project Path="testes/FilmeEpoca/FilmeEpoca.Testes.csproj" />
+  </Folder>
+  <Folder Name="/testes/FilmeTransmissao/">
+    <Project Path="testes/FilmeTransmissao/FilmeTransmissao.Testes.csproj" />
+  </Folder>
 </Solution>
