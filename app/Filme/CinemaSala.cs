@@ -30,7 +30,8 @@ static class CinemaSala
             {
                 bool tinha = Abertos.TryGetValue(de, out var a);
                 sessaoNova = !tinha || a.Msg["filme"]?.ToJsonString() != msg["filme"]?.ToJsonString();   // filme diferente ou depois de filme_fechado
-                novo = sessaoNova || a.Msg["estado"]?.ToJsonString() != msg["estado"]?.ToJsonString();
+                novo = sessaoNova || a.Msg["estado"]?.ToJsonString() != msg["estado"]?.ToJsonString()
+                    || a.Msg["stream"]?.ToJsonString() != msg["stream"]?.ToJsonString();   // a transmissão liga logo depois de abrir: sem isto o "Assistir pela transmissão" só aparecia ao trocar de aba (2026-12-20)
                 Abertos[de] = (msg, DateTime.Now); _limpeza ??= new Timer(_ => Limpar(), null, 5000, 5000);
             }
             if (sessaoNova) Log.Info($"[filme] {apelido} abriu \"{JsonSeguro.Texto(msg["nome"])}\".");   // o anúncio se repete a cada poucos segundos: só a sessão nova entra no log

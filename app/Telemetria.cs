@@ -25,6 +25,13 @@ static class Telemetria
     const long PastaMaxBytes = 40L * 1024 * 1024;   // o que ainda não subiu, no máximo (sem conta por dias, por exemplo)
     public const string Canal = "android";
 
+    static readonly Regex ReVersao = new(@"^[0-9A-Za-z._+-]{1,24}\z");
+    /// <summary>
+    /// A versão real do app (a do APK, ex.: <c>0.1.31</c>): é o que o servidor lê em <c>versao</c> (<c>RE_VERSAO</c> em relay/telemetria.js: até 24 caracteres de 0-9 A-Z a-z . _ + -).
+    /// Se por algum motivo o APK não trouxer uma que o servidor aceite, cai no <c>Program.Version</c>, que é o que a sala mostra aos amigos.
+    /// </summary>
+    public static string Versao => Atualizacao.VersaoInstalada is { } v && ReVersao.IsMatch(v) ? v : Streemu.Program.Version;
+
     static ISharedPreferences _prefs = null!;
     static string _raiz = "";
     static Sessao? _atual;
@@ -81,6 +88,7 @@ static class Telemetria
         _prefs = c.GetSharedPreferences("streemu", FileCreationMode.Private)!;
         _token = token; _servidor = servidor; _apelido = apelido;
         _app = c.ApplicationContext!;
+        TelemetriaEssencial.Iniciar(_prefs, token, servidor);
         _raiz = System.IO.Path.Combine(c.FilesDir!.AbsolutePath, "telemetria");
         LogApp.Line += l => _atual?.Linha(l);
         OuvirCrashes();
@@ -93,10 +101,7 @@ static class Telemetria
     {
         if (_atual != null) return;
         Directory.CreateDirectory(_raiz);
-        string androidId = Android.Provider.Settings.Secure.GetString(_app.ContentResolver, Android.Provider.Settings.Secure.AndroidId) ?? "";
-        if (androidId.Length < 8) androidId = _prefs.GetString("telemetria_id_reserva", null) ?? Guid.NewGuid().ToString("N");
-        _prefs.Edit()!.PutString("telemetria_id_reserva", androidId)!.Apply();
-        Pc = Hash("streemu-android:" + androidId.ToLowerInvariant());
+        Pc = IdDoAparelho(_app, _prefs);
 
         // sessões que ficaram abertas: o app foi fechado à força (ou o Android matou o processo)
         foreach (var dir in Directory.EnumerateDirectories(_raiz))
@@ -107,9 +112,10 @@ static class Telemetria
         _atual = Sessao.Nova(_raiz);
         var agora = DateTimeOffset.Now;
         LogApp.Info($"Log de {agora:yyyy-MM-dd}, fuso UTC{agora:zzz} (agora são {agora.UtcDateTime:HH:mm:ss} UTC). Dispositivo da telemetria {Pc}.");
-        _atual.Evento("sessao_inicio", new JsonObject { ["versao"] = Program.Version, ["canal"] = Canal, ["plataforma"] = "android" });
+        _atual.Evento("sessao_inicio", new JsonObject { ["versao"] = Versao, ["canal"] = Canal, ["plataforma"] = "android" });
         _perfilAFazer = true;
         _acordar.Set();
+        TelemetriaEssencial.Anotar("app_abriu");
         if (_threads) return;
         _threads = true;
         // tudo o que pesa (o perfil lista os decodificadores; o envio comprime e sobe) roda numa thread de prioridade de fundo, fora da tela e da live
@@ -138,7 +144,12 @@ static class Telemetria
         }
     }
 
-    public static void Evento(string tipo, JsonObject? campos = null) { _atual?.Evento(tipo, campos); if (tipo is "live" or "live_fim" or "midia_falha") _acordar.Set(); }
+    public static void Evento(string tipo, JsonObject? campos = null)
+    {
+        _atual?.Evento(tipo, campos);
+        if (tipo is "live" or "live_fim" or "midia_falha") _acordar.Set();
+        if (tipo is "live" or "live_fim") TelemetriaEssencial.DaLive(tipo, campos);
+    }
 
     // ================================================================================================ crash
 
@@ -185,6 +196,7 @@ static class Telemetria
                 ["origem"] = origem, ["tipo_excecao"] = tipo, ["mensagem"] = Corta(mensagem, 500), ["pilha"] = Corta(pilha, 6000), ["thread"] = thread,
                 ["transmitindo"] = Transmissao.ServicoTransmissao.AoVivo,
             });
+            TelemetriaEssencial.Anotar("falha_grave", "crash", sincrono: true);   // só o tipo; fica guardada no celular e sobe na próxima abertura (o processo morre agora)
             Descarregar(new Dictionary<string, StringBuilder>());   // agora, nesta thread: depois disto o processo pode morrer a qualquer instante
         }
         catch { }
@@ -199,6 +211,8 @@ static class Telemetria
         var s = _atual;
         if (s == null || !s.Aberta) return;
         s.Evento("sessao_fim", null);
+        TelemetriaEssencial.Anotar("app_fechou");
+        TelemetriaEssencial.EnviarJa();
         s.Aberta = false;
         s.Salvar();
         Descarregar(new Dictionary<string, StringBuilder>());
@@ -273,7 +287,8 @@ static class Telemetria
             sb.Append(x.Texto);
         }
         foreach (var (f, sb) in lote)
-            try { File.AppendAllText(f, sb.ToString()); } catch { }
+            // o nome do amigo já vira amigo-N ao gravar: uma sessão que sobe só na abertura seguinte é enviada antes de a sala ensinar os nomes de novo
+            try { File.AppendAllText(f, Streemu.Util.Pseudonimos.Aplicar(sb.ToString())); } catch { }
     }
 
     // ================================================================================================ envio
@@ -347,7 +362,7 @@ static class Telemetria
                 var (bytes, usados) = Ler(caminho, cur, tam, aceitaSemQuebra: !s.Aberta || nome.StartsWith("perfil-"));
                 if (usados == 0) continue;
                 if (cur + usados < tam) mais = true;
-                byte[] gz = Gzip(Encoding.UTF8.GetBytes(Limpar(Encoding.UTF8.GetString(bytes))));
+                byte[] gz = Gzip(Encoding.UTF8.GetBytes(Streemu.Util.Pseudonimos.Aplicar(Limpar(Encoding.UTF8.GetString(bytes)))));
                 pecas.Add(new Peca(s, nome, cur, cur + usados, gz, nome.StartsWith("perfil-") || (!s.Aberta && cur + usados == tam)));
                 total += gz.Length;
             }
@@ -366,13 +381,13 @@ static class Telemetria
         var cab = new JsonObject
         {
             ["v"] = 1, ["pc"] = Pc, ["hw"] = null, ["sessao"] = _atual!.Id, ["install"] = Install(), ["apelido"] = _apelido?.Invoke(),
-            ["versao"] = Program.Version, ["commit"] = "", ["canal"] = Canal, ["plataforma"] = "android",
+            ["versao"] = Versao, ["commit"] = "", ["canal"] = Canal, ["plataforma"] = "android",
             ["relogio"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ["ativo"] = Ativo,
             ["perfil"] = perfil == null ? null : JsonNode.Parse(Limpar(perfil.Value.Perfil.ToJsonString())),
             ["pecas"] = new JsonArray(pecas.Select(x => (JsonNode)new JsonObject
             {
                 ["sessao"] = x.S.Id, ["arquivo"] = x.Nome, ["inicio"] = x.Inicio, ["fim"] = x.Fim, ["tam"] = x.Gz.Length,
-                ["versao"] = Program.Version, ["commit"] = "", ["canal"] = Canal, ["fechado"] = x.Fechado,
+                ["versao"] = Versao, ["commit"] = "", ["canal"] = Canal, ["fechado"] = x.Fechado,
             }).ToArray()),
             ["eventos"] = new JsonArray(eventos.Select(e => e.Ev.DeepClone()).ToArray()),
         };
@@ -450,7 +465,7 @@ static class Telemetria
             pos += Encoding.UTF8.GetByteCount(linha) + 1;
             if (pos > de + bytes.Length) return;
             if (string.IsNullOrWhiteSpace(linha)) continue;
-            try { if (JsonNode.Parse(Limpar(linha)) is JsonObject o) saida.Add((s, pos, o)); } catch { }
+            try { if (JsonNode.Parse(Streemu.Util.Pseudonimos.Aplicar(Limpar(linha))) is JsonObject o) saida.Add((s, pos, o)); } catch { }
         }
     }
 
@@ -497,6 +512,15 @@ static class Telemetria
         t = Bearer.Replace(t, "Bearer ***");
         t = Jwt.Replace(t, "***");
         return Mac.Replace(t, "<MAC>");
+    }
+
+    /// <summary>O id de 16 hex do aparelho (SHA-256 de "streemu-android:"+ANDROID_ID). Também vai como <c>pc</c> no login da conta (spec 029, 8.2), com a telemetria ligada ou não.</summary>
+    public static string IdDoAparelho(Context c, ISharedPreferences prefs)
+    {
+        string androidId = Android.Provider.Settings.Secure.GetString(c.ContentResolver, Android.Provider.Settings.Secure.AndroidId) ?? "";
+        if (androidId.Length < 8) androidId = prefs.GetString("telemetria_id_reserva", null) ?? Guid.NewGuid().ToString("N");
+        prefs.Edit()!.PutString("telemetria_id_reserva", androidId)!.Apply();
+        return Hash("streemu-android:" + androidId.ToLowerInvariant());
     }
 
     static string Hash(string s) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s)))[..16].ToLowerInvariant();

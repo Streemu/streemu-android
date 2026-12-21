@@ -68,6 +68,12 @@ public sealed partial class AnfitriaoCinema : IDisposable
         foreach (var l in ls) if (m.DeepClone() is JsonObject c) l.Tunnel.SendControl(c);
     }
 
+    /// <summary>Os ids de conta de quem está conectado a este anfitrião agora (o pulso de uso, spec 042, 7.7).</summary>
+    public List<string> ContasLigadas()
+    {
+        lock (_g) return _links.Values.Where(l => l.Connected).Select(l => l.PeerId).Distinct().ToList();
+    }
+
     /// <summary>Quantas ligações de envio há agora.</summary>
     public int QuantasLigacoes { get { lock (_g) return _links.Count; } }
 

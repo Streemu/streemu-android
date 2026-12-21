@@ -23,6 +23,8 @@ sealed class Decodificador : IDisposable
         public readonly BlockingCollection<(byte[] Dados, long Pts)> Fila = new(new ConcurrentQueue<(byte[], long)>(), 60);
         public volatile bool Parar;
         public Thread? Entrada, Saida;
+        /// <summary>Manda as duas threads saírem, sem esperar. Completar a fila acorda a de entrada na hora (senão ela dorme até 100 ms, com a thread da tela esperando).</summary>
+        public void Encerrar() { Parar = true; try { Fila.CompleteAdding(); } catch (ObjectDisposedException) { } }
     }
     Vida? _vida;
     readonly object _gate = new();
@@ -62,9 +64,9 @@ sealed class Decodificador : IDisposable
     /// </summary>
     public void TrocarSurface(Surface nova)
     {
-        _saindo = false;   // tela nova (ou a mesma de volta): o que lançar daqui em diante volta a ser falha de verdade
         lock (_gate)
         {
+            _saindo = false;   // tela nova (ou a mesma de volta): o que lançar daqui em diante volta a ser falha de verdade. Dentro da trava: um codec que abria na tela antiga ainda precisa ver o aviso de que ela sumiu
             if (_surface == nova) return;
             _surface = nova;
             if (_descartado || _vida is not { } vida) return;
@@ -74,6 +76,7 @@ sealed class Decodificador : IDisposable
                 Streemu.Util.Log.Info("Decodificador: o SetOutputSurface falhou, reabrindo no próximo quadro-chave: " + e.Message);
                 _reabrir = true;
                 _esperandoChave = true;
+                PararNaTela();   // a tela antiga some logo depois desta chamada: com o codec ainda nela, o app cairia (ver Saindo)
             }
         }
     }
@@ -100,8 +103,27 @@ sealed class Decodificador : IDisposable
     /// A tela do player está sendo destruída (surfaceDestroyed da SurfaceView atual, que vem antes do OnDestroy e do Dispose). Medido em emulador
     /// (API 29 e 34, 2026-11-27): a Surface some e os dois laços lançam IllegalStateException ~25 ms antes do Dispose, a cada saída do player; isso
     /// não é queda do decodificador e não pode virar midia_falha. Os laços tratam a exceção como fim normal enquanto isto estiver ligado.
+    /// Para as threads e solta o codec ANTES de voltar: depois do surfaceDestroyed o Android libera os buffers do codec, e a thread de entrada no meio
+    /// do Put derrubava o app inteiro com SIGSEGV (Android 14, tela apagada com a minitela, 2026-12-19; um catch não segura isso). Chamar da thread da
+    /// tela. Se a tela voltar (<see cref="TrocarSurface"/>), o próximo quadro-chave reabre.
     /// </summary>
-    public void Saindo() => _saindo = true;
+    public void Saindo()
+    {
+        _saindo = true;
+        _esperandoChave = true;
+        _vida?.Encerrar();
+        // a trava pode estar com a thread do SRT abrindo um codec: ela confere o _saindo antes de ligar as threads, então não dá para esperar sem limite aqui
+        if (!Monitor.TryEnter(_gate, EsperaNaTelaMs)) { Streemu.Util.Log.Info("AVISO: decodificador ocupado abrindo quando a tela sumiu."); return; }
+        try { PararNaTela(); } finally { Monitor.Exit(_gate); }
+    }
+
+    /// <summary>O player vai fechar: nada mais entra e as threads começam a sair, sem esperar. Quem espera é o <see cref="Saindo"/> (na thread da tela) e o <see cref="Dispose"/>.</summary>
+    public void Interromper()
+    {
+        _descartado = true;
+        _saindo = true;
+        _vida?.Encerrar();
+    }
     volatile bool _saindo;
     int _logSaida;
 
@@ -140,6 +162,23 @@ sealed class Decodificador : IDisposable
     }
     static string ModoDoNivel(int nivel) => nivel switch { 0 => "hardware", 1 => "hardware_sem_tempo_real", _ => "software" };
 
+    /// <summary>
+    /// Faltou pacote TS do vídeo (relato de campo de 2026-12-19, Huawei MRD-LX1N: perda &gt; 5% em 28% dos segundos e a tela "piscava"). O quadro quebrado o
+    /// demux já descarta, mas o P seguinte referencia ele e o decodificador mostraria mancha e blocos até o próximo IDR (o PC força um a cada 2 s). Então
+    /// volta a esperar o IDR: o MediaCodec fica como está e a tela segura o último quadro bom; o IDR seguinte reabre a entrega. Não congela para sempre,
+    /// porque o IDR vem a cada 2 s e o laço de espera de <see cref="Entregar"/> o aceita (sem reabrir o codec se o SPS é o mesmo). Não há pedido de
+    /// quadro-chave do espectador ao anfitrião (só o anfitrião tem PedirChave), e criar mensagem nova mudaria o protocolo.
+    /// Chamar da mesma thread que chama Entregar.
+    /// </summary>
+    public void PerdeuPacote()
+    {
+        if (_descartado || _desistiu || _esperandoChave) return;
+        _esperandoChave = true;
+        Interlocked.Increment(ref PerdasDeSequencia);
+    }
+
+    public long PerdasDeSequencia;
+
     public void Entregar(byte[] au, long pts90k)
     {
         if (_descartado) return;
@@ -150,14 +189,16 @@ sealed class Decodificador : IDisposable
         {
             var (sps, pps, idr) = Nals(au);
             if (!idr || sps == null || pps == null) { Interlocked.Increment(ref DescartadosAteChave); return; }
-            if (_vida == null || _reabrir || (_sps != null && !sps.AsSpan().SequenceEqual(_sps)))
+            // codec que caiu com a tela de pé (Cair) também reabre, poucas vezes: antes a imagem ficava parada até fechar o player
+            if (_vida is not { } atual || (atual.Parar && _quedas <= MaxQuedas) || _reabrir || (_sps != null && !sps.AsSpan().SequenceEqual(_sps)))
             {
                 FalhaAbertura? desistiu = null;
                 lock (_gate)
                 {
                     if (_descartado) return;
+                    try { _soltando?.Wait(1000); } catch { }   // o codec anterior ainda sendo solto: alguns aparelhos só abrem um
                     // a tela do player já foi liberada (o player está fechando ou foi para o fundo): não é falha do decodificador, só não há onde mostrar
-                    if (!_surface.IsValid) { Interlocked.Increment(ref DescartadosAteChave); return; }
+                    if (_saindo || !_surface.IsValid) { Interlocked.Increment(ref DescartadosAteChave); return; }
                     bool abriu;
                     FalhaAbertura? falha;
                     try { abriu = Configurar(sps, pps, out falha); }
@@ -169,7 +210,7 @@ sealed class Decodificador : IDisposable
                         abriu = false;
                         falha = new FalhaAbertura("inesperado", Nome, 0, 0, _nivel, ModoDoNivel(_nivel), e.GetType().Name, e.Message ?? "", null, "", false, false, ++_rodadasFalhas, "");
                     }
-                    if (!abriu && !_surface.IsValid) { Interlocked.Increment(ref DescartadosAteChave); return; }   // a tela sumiu durante a tentativa
+                    if (!abriu && (falha == null || !_surface.IsValid)) { Interlocked.Increment(ref DescartadosAteChave); return; }   // a tela sumiu durante a tentativa
                     if (!abriu)
                     {
                         // falha transitória ganha mais uma escada no próximo quadro-chave; as outras (e a segunda rodada) encerram
@@ -187,8 +228,11 @@ sealed class Decodificador : IDisposable
             }
             _esperandoChave = false;
         }
-        if (_vida is not { } vida) return;
-        if (!vida.Fila.TryAdd((au, pts90k)))
+        if (_vida is not { } vida) { _esperandoChave = true; return; }   // a tela sumiu logo depois de abrir: o próximo quadro-chave reabre quando ela voltar
+        bool entrou;
+        try { entrou = vida.Fila.TryAdd((au, pts90k)); }
+        catch (InvalidOperationException) { _esperandoChave = true; return; }   // a fila fechou agora (a tela sumiu)
+        if (!entrou)
         {
             // decodificador atrasado: jogar fora até o próximo quadro-chave (um P sem o anterior só gera sujeira na tela)
             Interlocked.Increment(ref DescartadosFilaCheia);
@@ -226,6 +270,8 @@ sealed class Decodificador : IDisposable
                 var vida = new Vida(codec);
                 Streemu.Util.Log.Info($"Decodificador {Nome}: {w}x{h}, modo {Modo} (nível {nivel}), baixa latência do Android {(nivel > 0 ? "não pedida" : _baixaLatencia)}, " +
                                       $"do fabricante: {(chaves.Length > 0 ? chaves : "nenhuma")}.");
+                // a tela sumiu enquanto o codec abria: ligar as threads agora seria copiar quadro para uma tela morta
+                if (_saindo) { LiberarCodec(vida); falha = null; return false; }
                 Tamanho?.Invoke(w, h);
                 vida.Entrada = new Thread(() => LacoEntrada(vida)) { IsBackground = true, Name = "dec-entrada" };
                 vida.Saida = new Thread(() => LacoSaida(vida)) { IsBackground = true, Name = "dec-saida" };
@@ -432,6 +478,8 @@ sealed class Decodificador : IDisposable
     void Cair(Vida vida, string etapa, Exception e)
     {
         vida.Parar = true;
+        _quedas++;
+        _esperandoChave = true;
         if (_descartado || _desistiu || _vida != vida || Interlocked.Exchange(ref _caiuAvisado, 1) != 0) return;
         string? codigo = null; string diag = ""; bool transitorio = false;
         if (e is MediaCodec.CodecException ce)
@@ -443,7 +491,31 @@ sealed class Decodificador : IDisposable
         catch (Exception ex) { Streemu.Util.Log.Info("ERRO: " + "aviso de queda do decodificador: " + ex.Message); }
     }
 
-    const int EsperaThreadMs = 2000, EsperaExtraMs = 5000;
+    const int EsperaThreadMs = 2000, EsperaExtraMs = 5000, EsperaNaTelaMs = 800;
+    const int MaxQuedas = 3;
+    volatile int _quedas;
+    Task? _soltando;   // sob _gate: o Stop/Release em segundo plano da vida anterior
+
+    /// <summary>
+    /// Sob _gate, na thread da tela: espera só as threads saírem (é o que impede a queda) e deixa o Stop/Release, que depende do driver, para o fundo.
+    /// O limite é curto porque várias lives fecham em série e acima de 5 s o Android acusa "o app não responde".
+    /// </summary>
+    void PararNaTela()
+    {
+        var v = _vida; _vida = null;
+        if (v == null) return;
+        long t0 = Stopwatch.GetTimestamp();
+        v.Encerrar();
+        foreach (var t in new[] { v.Entrada, v.Saida })
+            if (t != null && !t.Join(Math.Max(0, EsperaNaTelaMs - (int)Stopwatch.GetElapsedTime(t0).TotalMilliseconds)))
+                Streemu.Util.Log.Info($"ERRO: thread {t.Name} não saiu em {EsperaNaTelaMs} ms com a tela sumindo.");
+        Streemu.Util.Log.Info($"Decodificador parado pela tela em {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0} ms.");
+        _soltando = Task.Run(() =>
+        {
+            foreach (var t in new[] { v.Entrada, v.Saida }) t?.Join(EsperaExtraMs);
+            LiberarCodec(v);
+        });
+    }
 
     /// <summary>
     /// Sob _gate: para as threads da vida atual (cada uma acorda em até ~100 ms) e só então para e libera o codec: Stop/Release com uma thread ainda
@@ -456,7 +528,7 @@ sealed class Decodificador : IDisposable
         var v = _vida; _vida = null;
         if (v == null) return;
         long t0 = Stopwatch.GetTimestamp();
-        v.Parar = true;
+        v.Encerrar();
         var vivas = new List<Thread>();
         foreach (var t in new[] { v.Entrada, v.Saida })
         {

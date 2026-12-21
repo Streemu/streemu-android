@@ -14,7 +14,7 @@ static partial class Telas
     // ================================================================================================ Mais
 
     /// <summary>Monta a aba Mais. Ex.: <c>Telas.Mais(this, TrocarApelido, ConfirmarSaida, AbrirNovidades)</c></summary>
-    public static ScrollView Mais(Context c, Action trocarApelido, Action sair, Action abrirNovidades, Action abrirMenuDoAvatar, Action apoiar)
+    public static ScrollView Mais(Context c, Action trocarApelido, Action sair, Action abrirNovidades, Action abrirMenuDoAvatar, Action apoiar, Action abrirFichario)
     {
         var col = Tema.Coluna(c);
         int m = Margem(c);
@@ -27,6 +27,12 @@ static partial class Telas
         col.AddView(TituloDeSecao(c, "Você"));
         col.AddView(CartaoDoNome(c, trocarApelido, abrirMenuDoAvatar));
         col.AddView(CartaoDoApoio(c, apoiar));
+        // o nível e o fichário só aparecem para a conta liberada (insignias07, a mesma chave do Windows) e com algo para mostrar; o app não decide
+        if (Streemu.Proto.Insignias.FicharioDoApp.Meu is { Vazio: false, Liberada: true } nivel)
+        {
+            col.AddView(TituloDeSecao(c, "Nível"));
+            col.AddView(CartaoDoNivel(c, nivel, abrirFichario));
+        }
         col.AddView(TituloDeSecao(c, "Aparência"));
         col.AddView(CartaoDaAparencia(c));
         col.AddView(TituloDeSecao(c, "Diagnóstico"));

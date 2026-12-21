@@ -170,6 +170,7 @@ sealed partial class PecaDoPlayer
         d.NaoAbriu += f => AoNaoAbrir(d, f);
         d.Caiu += q => AoCair(d, q);
         _demux.Quadro = d.Entregar;
+        _demux.VideoPerdido = d.PerdeuPacote;
         // o som abre no primeiro pacote de áudio, quando a PMT já disse quantos canais são
         _demux.Audio = (pes, pts) => ObterSom()?.Entregar(pes, pts);
         return d;

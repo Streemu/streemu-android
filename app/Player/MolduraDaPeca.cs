@@ -169,8 +169,10 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
     public void SurfaceChanged(ISurfaceHolder holder, Format format, int width, int height) { }
     public void SurfaceDestroyed(ISurfaceHolder holder)
     {
-        // só a tela atual: a SurfaceView antiga que sai numa troca de camada já foi substituída e o decodificador está mostrando na nova
-        if (_video?.Holder is { } atual && (holder as Java.Lang.Object)?.Handle == (atual as Java.Lang.Object)?.Handle) Peca.PerderSurface();
+        // a atual, ou a antiga de uma troca de camada que ainda não terminou (o decodificador segue mostrando nela até a nova nascer; numa miniatura
+        // escondida a nova pode nem nascer). Terminada a troca, a antiga já saiu sem este aviso.
+        if (EhDe(_video) || EhDe(_velho)) Peca.PerderSurface();
+        bool EhDe(SurfaceView? v) => v?.Holder is { } h && (holder as Java.Lang.Object)?.Handle == (h as Java.Lang.Object)?.Handle;
     }
 
     // ================================================================================================ o que aparece
@@ -203,12 +205,92 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
         _aviso.Text = Peca.Aviso;
         _aviso.Visibility = Peca.Aviso.Length > 0 && !_compacta ? ViewStates.Visible : ViewStates.Gone;
         _acoes.Visibility = erro ? ViewStates.Visible : ViewStates.Gone;
+        AtualizarEspera(tocando, erro);
+        Ajustar();
+    }
+
+    // A espera (gradiente escuro opaco com a Mumu) cobre o vídeo inteiro. Relato de campo de 2026-12-19 (Huawei MRD-LX1N, perda de rede em quase toda live):
+    // cada reconexão trocava o último quadro por tela escura em 0 ms e voltava em 250 ms, uma piscada claro/escuro por queda, com risco para quem tem
+    // fotossensibilidade. Depois que a live já tocou, a espera só aparece se a queda passar de 1 s, entra e sai devagar, e nunca troca de estado mais de
+    // uma vez a cada 2 s; enquanto isso fica o último quadro. Antes do primeiro quadro, e no erro, a espera aparece na hora (não há quadro a segurar).
+    const long AtrasoParaMostrarMs = 1000, EntradaMs = 600, SaidaMs = 450, IntervaloMinimoMs = 2000;
+    bool _jaTocou, _mostrarAgendado, _esconderAgendado;
+    long _mostradaEm = -IntervaloMinimoMs, _escondidaEm = -IntervaloMinimoMs;
+    Java.Lang.Runnable? _mostrarEspera, _esconderEspera;
+
+    static long Agora() => Android.OS.SystemClock.ElapsedRealtime();
+
+    void AtualizarEspera(bool tocando, bool erro)
+    {
+        _mostrarEspera ??= new Java.Lang.Runnable(MostrarEspera);
+        _esconderEspera ??= new Java.Lang.Runnable(EsconderEspera);
         if (tocando)
         {
-            _espera.Animate()!.Alpha(0).SetDuration(250).WithEndAction(new Java.Lang.Runnable(() => { if (Peca.Fase == FaseDaPeca.Tocando) _espera.Visibility = ViewStates.Gone; })).Start();
+            _jaTocou = true;
+            if (_mostrarAgendado) { RemoveCallbacks(_mostrarEspera); _mostrarAgendado = false; }
+            if (_espera.Visibility == ViewStates.Visible && !_esconderAgendado)
+            {
+                // só sai depois de ficar um tempo mínimo na tela: senão entrar e sair seguidos seriam uma piscada
+                long resta = Math.Max(0, IntervaloMinimoMs - (Agora() - _mostradaEm));
+                _esconderAgendado = true;
+                PostDelayed(_esconderEspera, resta);
+            }
         }
-        else { _espera.Animate()!.Cancel(); _espera.Alpha = 1; _espera.Visibility = ViewStates.Visible; }
-        Ajustar();
+        else if (erro || !_jaTocou)
+        {
+            CancelarEspera();
+            _espera.Animate()!.Cancel(); _espera.Alpha = 1; _espera.Visibility = ViewStates.Visible;
+        }
+        else
+        {
+            // reconectando depois de ter tocado: segura o último quadro
+            if (_esconderAgendado) { RemoveCallbacks(_esconderEspera); _esconderAgendado = false; }
+            if (_espera.Visibility == ViewStates.Visible)
+            {
+                if (_espera.Alpha < 1) _espera.Animate()!.Alpha(1).SetDuration(EntradaMs).Start();
+            }
+            else if (!_mostrarAgendado)
+            {
+                long resta = Math.Max(AtrasoParaMostrarMs, IntervaloMinimoMs - (Agora() - _escondidaEm));
+                _mostrarAgendado = true;
+                PostDelayed(_mostrarEspera, resta);
+            }
+        }
+    }
+
+    void CancelarEspera()
+    {
+        if (_mostrarAgendado) { RemoveCallbacks(_mostrarEspera); _mostrarAgendado = false; }
+        if (_esconderAgendado) { RemoveCallbacks(_esconderEspera); _esconderAgendado = false; }
+    }
+
+    void MostrarEspera()
+    {
+        _mostrarAgendado = false;
+        if (Peca.Fase == FaseDaPeca.Tocando) return;   // voltou a tocar a tempo: nem aparece
+        _espera.Animate()!.Cancel();
+        _espera.Alpha = 0;
+        _espera.Visibility = ViewStates.Visible;
+        _mostradaEm = Agora();
+        _espera.Animate()!.Alpha(1).SetDuration(EntradaMs).Start();
+    }
+
+    void EsconderEspera()
+    {
+        _esconderAgendado = false;
+        if (Peca.Fase != FaseDaPeca.Tocando) return;
+        _espera.Animate()!.Alpha(0).SetDuration(SaidaMs).WithEndAction(new Java.Lang.Runnable(() =>
+        {
+            if (Peca.Fase != FaseDaPeca.Tocando) return;
+            _espera.Visibility = ViewStates.Gone;
+            _escondidaEm = Agora();
+        })).Start();
+    }
+
+    protected override void OnDetachedFromWindow()
+    {
+        CancelarEspera();
+        base.OnDetachedFromWindow();
     }
 
     /// <summary>Peça pequena (miniatura ou célula da grade): sem o Mumu, o detalhe e o aviso, e com texto e botões menores.</summary>

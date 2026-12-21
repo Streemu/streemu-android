@@ -35,6 +35,20 @@ static class PresencaDeArquivos
 
     internal static List<FluxoDeArquivos> TodosOsFluxos() { lock (Trava) return Fluxos.ToList(); }
 
+    static readonly HashSet<string> Contados = new();
+
+    /// <summary>As contas do outro lado de uma transferência acontecendo agora (fase Transferindo), ou nulo se não há (pulso de uso, spec 042, 7.7).</summary>
+    internal static List<string>? ContasTransferindo()
+    {
+        List<string>? r = null;
+        foreach (var p in Todos())
+            if (!p.Terminado && p.Fase == FaseArquivo.Transferindo) (r ??= new()).Add(p.AmigoId);
+        return r;
+    }
+
+    /// <summary>Barato (sem copiar nada): há algum pedido que ainda não terminou?</summary>
+    internal static bool TemPedidoEmAberto() { lock (Trava) return Fluxos.Any(f => f.Pedidos.Any(p => !p.Terminado)); }
+
     /// <summary>Um retrato de todos os pedidos de todos os fluxos.</summary>
     static List<PedidoEmCurso> Todos() { lock (Trava) return Fluxos.SelectMany(f => f.Pedidos).ToList(); }
 
@@ -52,6 +66,13 @@ static class PresencaDeArquivos
         if (c == null) return;
         var todos = Todos();
         foreach (var p in todos) AvisarDoPedido(c, p);
+        foreach (var p in todos)
+        {
+            if (p.Fase != FaseArquivo.Transferindo || p.Pedido == null) continue;
+            bool nova;
+            lock (Trava) nova = Contados.Add(p.Pedido);   // Reagir roda em várias threads: o HashSet não é seguro sem a trava
+            if (nova) Streemu.Proto.TelemetriaEssencial.Anotar("feature_arquivo");   // uso contado uma vez por pedido
+        }
         var ativos = todos.Where(Ativo).ToList();
         if (ativos.Count == 0) { if (ServicoArquivos.Rodando) ServicoArquivos.Parar(c); return; }
         if (ServicoArquivos.Rodando) NotificacaoArquivos.AtualizarAndamento(c, TextoDeAndamento(ativos), PorcentoDe(ativos));

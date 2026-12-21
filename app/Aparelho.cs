@@ -46,7 +46,7 @@ static class Aparelho
         var o = new JsonObject
         {
             ["plataforma"] = "android",
-            ["app"] = new JsonObject { ["versao"] = Streemu.Program.Version, ["canal"] = Telemetria.Canal, ["arquitetura_do_processo"] = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString() },
+            ["app"] = new JsonObject { ["versao"] = Telemetria.Versao, ["canal"] = Telemetria.Canal, ["arquitetura_do_processo"] = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString() },
             ["android"] = new JsonObject
             {
                 ["versao"] = Build.VERSION.Release, ["api"] = (int)Build.VERSION.SdkInt, ["patch_seguranca"] = Build.VERSION.SecurityPatch,

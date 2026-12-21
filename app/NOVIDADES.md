@@ -4,6 +4,11 @@ frases curtas, sem causa técnica e sem nome de pessoa (o arquivo vai para o rep
 PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última versão); quem lança renomeia a seção para a versão.
 -->
 
+## 0.1.32 — 2026-12-21
+- Ao sair do app com uma live tocando, ela continua numa janelinha por cima das outras telas; fechar a janelinha para a live.
+- Menos manchas e sem piscar a tela quando a rede falha ao assistir: o app segura o último quadro e só mostra a tela de espera se a queda durar.
+- **Cinema:** o botão "Assistir pela transmissão" aparece assim que o amigo liga o filme, sem precisar trocar de aba.
+
 ## 0.1.31 — 2026-11-28
 Uma tela nova para quem quiser ajudar o Streemu a continuar no ar.
 

@@ -99,6 +99,62 @@ sealed partial class PecaDoPlayer
     public PecaDoPlayer(Context ctx, Action<Action> ui, string conta, string apelido, string jogo, string qualidade, long desde, string? codigoTeste)
     {
         (_ctx, _ui, Conta, Apelido, Jogo, Qualidade, Desde, CodigoTeste) = (ctx, ui, conta, apelido, jogo, qualidade, desde, codigoTeste);
+        lock (Vivas) Vivas.Add(this);
+    }
+
+    // ================================================================================================ pulso de uso e taxa do monitor
+
+    /// <summary>As peças abertas (a <see cref="UsoDoApp"/> as olha a cada segundo: um timer só, nada no laço de mídia). Sai em <see cref="Fechar"/>.</summary>
+    static readonly List<PecaDoPlayer> Vivas = new();
+
+    /// <summary>As contas de quem estou assistindo agora (peça com imagem na tela e ligação aberta), ou nulo se nenhuma. Conta de teste (código manual) não vale.</summary>
+    internal static List<string>? ContasAssistindo()
+    {
+        List<string>? r = null;
+        lock (Vivas)
+            foreach (var p in Vivas)
+                if (p._tocando && !p._fechando && p._link != null && p.CodigoTeste == null) (r ??= new()).Add(p.Conta);
+        return r;
+    }
+
+    /// <summary>Barato: há alguma peça aberta?</summary>
+    internal static bool TemPecas() { lock (Vivas) return Vivas.Count > 0; }
+
+    /// <summary>
+    /// Da <see cref="UsoDoApp"/>: a cada 5 s cada peça aberta renova a taxa do monitor com o host; a cada 1 s (<paramref name="soSemTaxa"/>) só as que ainda não disseram
+    /// nenhuma, para o host saber logo (como o Windows, LIV-418).
+    /// </summary>
+    internal static void TaxaDasPecas(bool soSemTaxa = false)
+    {
+        PecaDoPlayer[] todas;
+        lock (Vivas) todas = Vivas.ToArray();
+        long agora = Environment.TickCount64;
+        foreach (var p in todas) if (!soSemTaxa || p._taxaHz == 0) p.DizerTaxaDoMonitor(agora);
+    }
+
+    /// <summary>Quanto tempo atrás (TickCount64) e qual foi a última taxa de monitor dita ao host desta peça.</summary>
+    long _taxaEm; int _taxaHz;
+
+    /// <summary>
+    /// Diz a quem transmite a taxa do meu monitor (<c>taxa_espectador</c>, ADITIVA: <c>{tipo, sessao, hz}</c>, o mesmo do app Windows, docs/PROTOCOLO-SALA.md) para a live seguir o menor monitor
+    /// de quem assiste. Chamada pela <see cref="UsoDoApp"/> a cada 5 s: manda na primeira vez com a imagem na tela, quando a taxa muda e a cada 30 s (o transmissor esquece quem some). Nunca lança.
+    /// </summary>
+    internal void DizerTaxaDoMonitor(long agora)
+    {
+        try
+        {
+            var link = _link;
+            if (!_tocando || _fechando || link == null || CodigoTeste != null || Sessao.Sala is not { Connected: true } sala) return;
+            if (_ctx.GetSystemService(Context.DisplayService) is not Android.Hardware.Display.DisplayManager dm) return;
+            float taxa = dm.GetDisplay(0)?.RefreshRate ?? 0;
+            int hz = (int)Math.Round(taxa);
+            if (hz is < 24 or > 1000) return;   // a faixa que o transmissor aceita
+            if (hz == _taxaHz && agora - _taxaEm < 30_000) return;
+            if (_taxaHz != hz) Streemu.Util.Log.Info($"[{Apelido}] disse que o monitor tem {hz} Hz (para a live não passar disso).");
+            (_taxaHz, _taxaEm) = (hz, agora);
+            _ = sala.SendTo(link.PeerId, new JsonObject { ["tipo"] = "taxa_espectador", ["sessao"] = link.SessionId, ["hz"] = hz });
+        }
+        catch { /* um favor ao transmissor: nunca vira erro */ }
     }
 
     public bool EstaTocando => _tocando;
@@ -123,7 +179,8 @@ sealed partial class PecaDoPlayer
     }
 
     /// <summary>A tela da peça está sendo destruída (o player está saindo): o que o decodificador lançar daqui em diante não é falha dele.</summary>
-    public void PerderSurface() => _dec?.Saindo();
+    public void PerderSurface() => (_dec ?? _decFechando)?.Saindo();
+    volatile Decodificador? _decFechando;   // depois do Fechar a tela some antes de o decodificador ser solto no fundo: ela ainda precisa esperar as threads dele
 
     public void TentarDeNovo() { if (CodigoTeste == null) _ = AssistirAsync(); }
 
@@ -232,11 +289,12 @@ sealed partial class PecaDoPlayer
         finally { _pedindo = false; }
         if (_fechando || tentativa != _tentativa) { link.Dispose(); return; }
         _link = link;
+        _taxaHz = 0;   // ligação nova: o transmissor ainda não sabe a taxa do meu monitor
         link.Tunnel.StateChanged += (s, msg) => Streemu.Util.Log.Info($"[{Apelido}] ligação {s}: {msg}");
         _ligacaoTel = sid; _transmissaoTel = live.StreamId; _ligacaoDesde = Environment.TickCount64; _aceitoEm = 0; _videoOkTel = false; _tentativaMidia = 0;
         Telemetria.Evento("live", new JsonObject
         {
-            ["papel"] = "assiste", ["transmissao"] = live.StreamId, ["ligacao"] = sid, ["outro_apelido"] = Apelido, ["jogo"] = live.Game, ["qualidade"] = live.Quality,
+            ["papel"] = "assiste", ["transmissao"] = live.StreamId, ["ligacao"] = sid, ["outro_apelido"] = Streemu.Util.Pseudonimos.Para(Conta, Apelido), ["jogo"] = live.Game, ["qualidade"] = live.Quality,
             ["gatilho"] = tentativa == 1 ? "inicio" : "de_novo", ["peca"] = Indice, ["pecas"] = Quantas(),
         });
         try { await sala.SendTo(Conta, new JsonObject { ["tipo"] = "quero_assistir", ["sessao"] = sid, ["sala"] = live.StreamId, ["codigo"] = link.MyCode }); }
@@ -381,7 +439,7 @@ sealed partial class PecaDoPlayer
         if (Interlocked.Exchange(ref _ligacaoTel, null) is not { } lig) return;
         Telemetria.Evento("live_fim", new JsonObject
         {
-            ["papel"] = "assiste", ["transmissao"] = _transmissaoTel, ["ligacao"] = lig, ["outro_apelido"] = Apelido,
+            ["papel"] = "assiste", ["transmissao"] = _transmissaoTel, ["ligacao"] = lig, ["outro_apelido"] = Streemu.Util.Pseudonimos.Para(Conta, Apelido),
             ["minutos"] = Math.Round((Environment.TickCount64 - _ligacaoDesde) / 60000.0, 1), ["teve_video"] = _videoOkTel, ["motivo"] = motivo, ["peca"] = Indice,
         });
     }
@@ -394,11 +452,13 @@ sealed partial class PecaDoPlayer
     {
         if (Interlocked.Exchange(ref _fechada, 1) == 1) return;
         _fechando = true;
+        lock (Vivas) Vivas.Remove(this);
         FimDaLive("fechou o player");
         var link = Interlocked.Exchange(ref _link, null);
         var sala = Sessao.Sala;
         Decodificador? dec; Som? som;
-        lock (_midia) { dec = _dec; _dec = null; som = _som; _som = null; }
+        lock (_midia) { dec = _dec; _decFechando = dec; _dec = null; som = _som; _som = null; }
+        dec?.Interromper();
         var (tunel, relay) = CodigoTeste != null ? (_tunel, _relay) : (null, null);
         _ = Task.Run(async () =>
         {

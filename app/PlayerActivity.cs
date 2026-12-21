@@ -14,9 +14,11 @@ namespace Streemu.Proto;
 /// O player: toca de uma a quatro lives do grupo ao mesmo tempo (spec 003), em tela cheia. Cada live é uma <see cref="PecaDoPlayer"/> (pede para assistir
 /// pela sala, como o app Windows, MainForm.Grupo.cs) com a sua <see cref="MolduraDaPeca"/>; aqui ficam só o ciclo de vida, a rede do celular e a tela.
 /// Os controles aparecem com um toque e somem sozinhos em 3 s. Se a rede do celular muda (Wi-Fi para 4G), cada peça pede de novo com uma ligação nova.
+/// A afinidade própria é para a minitela: com a do app, tocar no ícone depois de sair pelo voltar abria a tela principal DENTRO da janelinha (visto no Android 9, 2026-12-19).
 /// No build Debug, a tela principal abre este player com o código do proto-envio, sem sala (o código do celular vai para o logcat como "MEU CÓDIGO").
 /// </summary>
 [Activity(Label = NomeApp.Nome, Exported = false, Theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen", ScreenOrientation = ScreenOrientation.User,
+          SupportsPictureInPicture = true, ResizeableActivity = true, TaskAffinity = ":player",
           ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.KeyboardHidden)]
 public partial class PlayerActivity : Android.App.Activity, Ui.IFixoEscuro
 {
@@ -40,6 +42,8 @@ public partial class PlayerActivity : Android.App.Activity, Ui.IFixoEscuro
         if (Atualizacao.BloqueiaSala) { Finish(); return; }
         _playerIniciado = true;
         Atualizacao.PlayerAbriu();
+        FecharAberto();   // uma live na minitela: a nova toma o lugar dela (dois players seriam dois decodificadores e som dobrado)
+        _aberto = this;
         Window!.AddFlags(WindowManagerFlags.KeepScreenOn);
         if (OperatingSystem.IsAndroidVersionAtLeast(28)) Window.Attributes!.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
         Telemetria.Ativo = true;
@@ -145,7 +149,32 @@ public partial class PlayerActivity : Android.App.Activity, Ui.IFixoEscuro
 
     protected override void OnDestroy()
     {
-        if (!_playerIniciado) { base.OnDestroy(); return; }
+        Encerrar();
+        base.OnDestroy();
+    }
+
+    // o player aberto agora (em tela cheia ou na minitela); só a thread da tela troca, outras só perguntam
+    static volatile PlayerActivity? _aberto;
+
+    /// <summary>Há live aberta para assistir, em tela cheia ou na minitela: trabalho pesado de outras telas espera.</summary>
+    public static bool Aberto => _aberto != null;
+
+    /// <summary>Fecha o player que estiver aberto, normalmente na minitela, antes de abrir outra live, um filme ou uma transmissão. Solta a mídia na hora:
+    /// o <see cref="OnDestroy"/> do Android pode vir só depois de a tela nova já estar tocando.</summary>
+    public static void FecharAberto()
+    {
+        if (_aberto is not { } p) return;
+        p.Encerrar();
+        p.Finish();
+    }
+
+    /// <summary>A tela principal foi fechada pelo voltar com a live ainda na minitela: a sessão da telemetria só fecha quando a live acabar.</summary>
+    public static bool FecharSessaoNoFim;
+
+    void Encerrar()
+    {
+        if (_aberto == this) _aberto = null;
+        if (!_playerIniciado || _fechando) return;
         _fechando = true;
         _editorProporcao?.Dismiss();
         _avisoControle?.Cancel();
@@ -157,6 +186,6 @@ public partial class PlayerActivity : Android.App.Activity, Ui.IFixoEscuro
         try { if (_redeCallback != null) _rede?.UnregisterNetworkCallback(_redeCallback); } catch { }
         foreach (var m in _molduras) { Acompanhar.ServicoDeAcompanhar.AssistindoMudou(m.Peca.Conta, false); m.Peca.Fechar(); }
         Atualizacao.PlayerFechou();
-        base.OnDestroy();
+        if (FecharSessaoNoFim) { FecharSessaoNoFim = false; Telemetria.Fechar(); }
     }
 }

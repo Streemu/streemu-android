@@ -41,11 +41,15 @@ static partial class Sessao
         Acompanhar.ServicoDeAcompanhar.Iniciar(c);   // spec 038: os amigos marcados em "Continuar assistindo"
         Streemu.Util.Log.Line += l => Android.Util.Log.Info("Streemu", l);
         Conta = new ContaLeve(System.IO.Path.Combine(c.FilesDir!.AbsolutePath, "conta.json"), "celular (protótipo)", Cofre.Cifrar, Cofre.Abrir, ApelidoAntigo);
+        string pcDaConta = Telemetria.IdDoAparelho(c, _prefs);
+        Conta.IdPc = () => pcDaConta;   // spec 029, 8.2: sem isto toda conta criada aqui dispara o alerta "sem_pc"
         Conta.NomeMudou += AoMudarNome;
+        Insignias.FicharioDoApp.Garantir(c);   // só lê o catálogo e o último fichário do disco; a rede só roda quando a aba Mais abre
         MeuAvatar.Iniciar(c);
         MeuAvatar.Mudou += () => { AnunciarAvatar(); Avisar(); };
         RelayConfig.Token = () => Conta.AcessoAsync();
         Telemetria.Iniciar(c, forcar => Conta.AcessoAsync(forcar), () => Conta.TemConta ? Conta.Servidor : null, () => Apelido);
+        UsoDoApp.Iniciar();
         Atualizacao.RegistrarResultadoPendente();
         // os dados do aparelho uma vez por abertura (logcat e log.txt da telemetria); o perfil completo vai no perfil-<hash>.json
         Streemu.Util.Log.Info("APARELHO " + Aparelho.Resumo(c));
@@ -152,10 +156,23 @@ static partial class Sessao
 
     static void FecharSala()
     {
+        // a live na minitela é deste grupo e desta conta: sai antes, enquanto ainda há sala para avisar quem transmite
+        // (sem sala não há o que deixar: na abertura do app isto roda de dentro do OnCreate do próprio player)
         var s = Sala;
+        bool assistia = s != null && PlayerActivity.Aberto;
+        if (assistia) PlayerActivity.FecharAberto();
         Sala = null;
-        // o Dispose da sala espera o WebSocket fechar (até ~0,8 s): fora da thread da tela, que chama isto ao trocar de grupo e ao sair da conta
-        if (s != null) _ = Task.Run(() => { try { s.Dispose(); } catch (Exception e) { Streemu.Util.Log.Info("[sala] fechar: " + e.Message); } });
+        // o Dispose da sala espera o WebSocket fechar (até ~0,8 s): fora da thread da tela, que chama isto ao trocar de grupo e ao sair da conta.
+        // Antes de fechar, o pulso de uso manda o que acumulou (como o Windows em EnviarUsoAoSair); o mesmo vale para a conta que sai.
+        if (s != null)
+        {
+            var envio = UsoDoApp.EncerrarEEnviar(s);   // monta a mensagem já, com a conta ainda logada
+            _ = Task.Run(async () =>
+            {
+                try { await Task.WhenAny(envio, Task.Delay(500)); if (assistia) await Task.Delay(300); } catch { }   // o "parar" do player sai por esta sala
+                try { s.Dispose(); } catch (Exception e) { Streemu.Util.Log.Info("[sala] fechar: " + e.Message); }
+            });
+        }
         lock (_gate) { _miniaturas.Clear(); _avataresPedidos.Clear(); }
         EsquecerEnviosDeAvatar();
         Filme.CinemaSala.Zerar();
@@ -167,6 +184,7 @@ static partial class Sessao
         GrupoId = null;
         if (_app != null) Avisos.ServicoDeAvisos.Parar(_app);
         await Conta.SairAsync();
+        Insignias.FicharioDoApp.Limpar();   // o nível e o fichário são da conta que saiu
         Avisar();
     }
 
@@ -224,11 +242,14 @@ static partial class Sessao
         lock (_gate) return _animacoes.GetValueOrDefault(conta);
     }
 
+    static GroupRoom? _salaContada;
+
     static void AoMudarSala()
     {
         var sala = Sala;
         // a sala difunde o nome da minha conta: se a troca foi feita em outro aparelho (o PC, por exemplo), mostro esse
         if (sala?.Find(sala.MyId) is { } eu && eu.Nick.Trim() is { Length: > 0 } nick && !nick.Equals("amigo", StringComparison.OrdinalIgnoreCase)) Conta.AdotarNomeDaSala(nick);
+        if (sala is { Connected: true } && !ReferenceEquals(sala, _salaContada)) { _salaContada = sala; TelemetriaEssencial.Anotar("feature_sala"); }   // uso da sala, uma vez por sala aberta
         if (sala is { Connected: true })
         {
             // o avatar de cada amigo, uma vez por sala (o PC manda o dele sozinho também; pedir cobre quem já estava lá)
@@ -236,8 +257,10 @@ static partial class Sessao
             {
                 bool pedir;
                 lock (_gate) pedir = _avataresPedidos.Add(m.Id);
+                Streemu.Util.Pseudonimos.Registrar(m.Id, m.Nick);   // o amigo sobe como amigo-N na telemetria (igual ao Windows)
                 if (pedir) _ = sala.SendTo(m.Id, new JsonObject { ["tipo"] = "avatar_pedir" });
             }
+            foreach (var a in sala.Ausentes) Streemu.Util.Pseudonimos.Registrar(a.Id, a.Nick);   // quem está offline também pode aparecer num texto do log
             AnunciarAvatar();   // e o meu para quem ainda não o tem (a mudança de sala e a chegada de amigos passam por aqui)
             var aoVivo = sala.Friends.Where(m => m.Live != null).Select(m => m.Live!.StreamId).ToHashSet();
             lock (_gate) foreach (var k in _miniaturas.Keys.Where(k => !aoVivo.Contains(k)).ToList()) _miniaturas.Remove(k);

@@ -1,0 +1,238 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using Streemu.Util;
+
+namespace Streemu.Net;
+
+/// <summary>
+/// O fichário de uma conta (própria ou de um amigo) como o servidor devolve: as insígnias que ela tem, a que está em uso, o nível e os bilhetes (credenciais de 10 minutos para baixar a arte).
+/// <see cref="Xp"/> só existe na conta própria e liberada para a interface nova (spec 053): o app mostra o que vem, não decide quem ganha XP.
+/// </summary>
+public sealed record FicharioDaConta(
+    IReadOnlyList<string> Insignias, string? EmUso, int NivelConta, ProgressoDeNivel? Xp, double FracaoConta,
+    IReadOnlyDictionary<string, int> Niveis, IReadOnlyDictionary<string, string> Bilhetes, bool Liberada = false, bool Esconder = false)
+{
+    public bool Vazio => Insignias.Count == 0 && Xp == null && NivelConta == 0;
+
+    /// <summary>As insígnias que a conta ganhou e ainda não viu (<c>novas</c> do <c>GET /conta/insignia</c>, do mais antigo ao mais novo; só as que ela tem). Só vem da rede: não vai para o disco, para uma revelação já vista não voltar.</summary>
+    public IReadOnlyList<string> Novas { get; init; } = Array.Empty<string>();
+    /// <summary>O destaque escolhido (até <see cref="ContaLeve.DestaqueMaximo"/> ids, na ordem).</summary>
+    public IReadOnlyList<string> Destaque { get; init; } = Array.Empty<string>();
+    /// <summary>A moldura escolhida de cada insígnia (<c>molduras</c>): 0 = sem moldura; ausente = a do nível.</summary>
+    public IReadOnlyDictionary<string, int> Molduras { get; init; } = new Dictionary<string, int>();
+    /// <summary>Tipo, cor e nome do fichário que a conta escolheu (<c>visual</c>); nulo = padrão.</summary>
+    public VisualDoFichario? Visual { get; init; }
+
+    /// <summary>
+    /// Lê a resposta de <c>GET /conta/insignia</c> (a própria; as insígnias são os ids que têm bilhete, ou os <c>itens</c> que o catálogo conhece) ou de <c>GET /conta/&lt;id&gt;/fichario</c> (de um amigo; vem <c>insignias</c>,
+    /// <c>em_uso</c>, <c>nc</c>, <c>niveis</c>). Campo torto ou ausente vira vazio, nunca exceção. <paramref name="idsDoCatalogo"/> (opcional) ordena e filtra os <c>itens</c> da própria conta: cor do nome também é item.
+    /// </summary>
+    public static FicharioDaConta? DoJson(JsonObject? j, IReadOnlyCollection<string>? idsDoCatalogo = null)
+    {
+        if (j == null) return null;
+        var bilhetes = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (j["bilhetes"] is JsonObject b)
+            foreach (var (id, no) in b)
+                if (JsonSeguro.Texto(no) is { Length: > 0 } t) bilhetes[id] = t;
+        var niveis = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (j["niveis"] is JsonObject n)
+            foreach (var (id, no) in n)
+            {
+                // a própria: {item: {nivel, fracao}}; o amigo: {item: nivel}
+                var v = no is JsonObject o ? JsonSeguro.Inteiro(o["nivel"]) : JsonSeguro.Inteiro(no);
+                if (v is > 0 and < 100000) niveis[id] = (int)v.Value;
+            }
+        List<string> ids;
+        if (j["insignias"] is JsonArray amigo) ids = Textos(amigo);
+        else if (bilhetes.Count > 0) ids = bilhetes.Keys.ToList();
+        else if (j["itens"] is JsonArray itens) ids = idsDoCatalogo != null ? Textos(itens).Where(idsDoCatalogo.Contains).ToList() : Textos(itens); // sem catálogo ainda: sem filtro, para a insígnia em uso não sumir
+        else ids = new();
+        if (idsDoCatalogo is { Count: > 0 })
+        {
+            var ordem = idsDoCatalogo.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i, StringComparer.Ordinal);
+            ids = ids.OrderBy(id => ordem.TryGetValue(id, out var i) ? i : int.MaxValue).ToList();
+        }
+        var emUso = JsonSeguro.Texto(j["em_uso"] ?? j["insignia"]);
+        var nivelConta = (int)Math.Clamp(JsonSeguro.Inteiro(j["nivel_conta"]) ?? JsonSeguro.Inteiro(j["nc"]) ?? 0, 0, 100000);
+        var fracao = Math.Clamp(JsonSeguro.Numero(j["fracao_conta"]) ?? 0, 0, 0.999);
+        // insignias07: a chave por conta que o servidor manda só para a conta liberada (o Windows só liga fichário, nível e Mumu com ela); ausente = falso
+        bool liberada = j["insignias07"] is JsonValue lv && lv.TryGetValue<bool>(out var l) && l;
+        bool esconder = j["esconder"] is JsonValue ev && ev.TryGetValue<bool>(out var e) && e;
+        var novas = j["novas"] is JsonArray na ? Textos(na).Where(ids.Contains).ToList() : new List<string>();
+        var destaque = j["destaque"] is JsonArray da ? Textos(da).Where(ids.Contains).Take(ContaLeve.DestaqueMaximo).ToList() : new List<string>();
+        var molduras = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (j["molduras"] is JsonObject mo)
+            foreach (var (id, no) in mo)
+                if (JsonSeguro.Inteiro(no) is >= 0 and <= ContaLeve.MolduraMaxima and var m) molduras[id] = (int)m;
+        var visual = j["visual"] is JsonObject vo ? VisualDe(vo) : null;
+        return new FicharioDaConta(ids, emUso != null && ids.Contains(emUso) ? emUso : null, nivelConta, ProgressoDeNivel.DoJson(j), fracao, niveis, bilhetes, liberada, esconder)
+        { Novas = novas, Destaque = destaque, Molduras = molduras, Visual = visual };
+    }
+
+    internal static VisualDoFichario? VisualDe(JsonObject vo) => VisualDe(Curto(vo["tipo"], 20), Curto(vo["cor"], 20), Curto(vo["nome"], ContaLeve.NomeDoFicharioMaximo));
+    internal static VisualDoFichario? VisualDe(string? tipo, string? cor, string? nome) => tipo != null || cor != null || nome != null ? new VisualDoFichario(tipo, cor, nome) : null;
+    static string? Curto(JsonNode? no, int max) => JsonSeguro.Texto(no) is { Length: > 0 } t && t.Length <= max && !t.Any(char.IsControl) ? t : null;
+
+    /// <summary>
+    /// O que vai para o disco (sem os bilhetes, que vencem em 10 minutos): volta pelo <see cref="DoJson"/>. Serve para a tela abrir já com o último fichário conhecido quando não há rede.
+    /// </summary>
+    public JsonObject ParaJson()
+    {
+        var j = new JsonObject
+        {
+            ["insignias"] = new JsonArray(Insignias.Select(i => (JsonNode)JsonValue.Create(i)!).ToArray()),
+            ["em_uso"] = EmUso, ["nivel_conta"] = NivelConta, ["fracao_conta"] = FracaoConta, ["insignias07"] = Liberada, ["esconder"] = Esconder,
+            ["niveis"] = new JsonObject(Niveis.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(p.Value)))),
+        };
+        j["destaque"] = new JsonArray(Destaque.Select(i => (JsonNode)JsonValue.Create(i)!).ToArray());
+        j["molduras"] = new JsonObject(Molduras.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(p.Value))));
+        if (Visual != null) j["visual"] = new JsonObject { ["tipo"] = Visual.Tipo, ["cor"] = Visual.Cor, ["nome"] = Visual.Nome };
+        if (Xp != null) j["xp_conta"] = new JsonObject { ["atual"] = Xp.Atual, ["proximo"] = Xp.Proximo, ["total"] = Xp.Total };
+        return j;
+    }
+
+    internal static List<string> TextosDe(JsonArray a) => Textos(a);
+
+    static List<string> Textos(JsonArray a)
+    {
+        var lista = new List<string>();
+        foreach (var x in a.Take(500)) if (JsonSeguro.Texto(x) is { Length: > 0 and <= 40 } t && !lista.Contains(t)) lista.Add(t);
+        return lista;
+    }
+}
+
+/// <summary>O tipo, a cor e o nome do fichário que a conta escolheu (campos nulos = padrão). Os ids são os do servidor; as cores reais ficam no app.</summary>
+public sealed record VisualDoFichario(string? Tipo, string? Cor, string? Nome);
+
+public sealed partial class ContaLeve
+{
+    /// <summary>Quantas insígnias cabem no destaque (o mesmo do servidor).</summary>
+    public const int DestaqueMaximo = 3;
+    /// <summary>A maior moldura (nível 17, o Lendário); 0 = sem moldura.</summary>
+    public const int MolduraMaxima = 17;
+    /// <summary>Quantas insígnias o servidor aceita marcar como vistas de uma vez.</summary>
+    public const int VistasPorPedido = 50;
+    public const int NomeDoFicharioMaximo = 24;
+
+    /// <summary>
+    /// O fichário da conta (<c>GET /conta/insignia</c>) ou, com <paramref name="deConta"/> (id <c>c-…</c>), o de um amigo de um grupo em comum (<c>GET /conta/&lt;id&gt;/fichario</c>).
+    /// Nulo em qualquer falha (sem conta, sem rede, 404 do amigo, servidor antigo): quem chama mostra o que já tem guardado e não avisa erro. Não lança; roda fora da thread da tela.
+    /// </summary>
+    public async Task<FicharioDaConta?> FicharioAsync(string? deConta = null, IReadOnlyCollection<string>? idsDoCatalogo = null) => (await FicharioDetalhadoAsync(deConta, idsDoCatalogo)).Fichario;
+
+    /// <summary>
+    /// Como <see cref="FicharioAsync"/>, mas diz por que não veio: <c>Indisponivel</c> = o servidor respondeu e recusou (404, 429, 403, 400 ou id torto: o amigo não está num grupo em comum, ou há limite de consultas);
+    /// falso com fichário nulo = sem rede, sessão ou erro do servidor.
+    /// </summary>
+    public async Task<(FicharioDaConta? Fichario, bool Indisponivel)> FicharioDetalhadoAsync(string? deConta = null, IReadOnlyCollection<string>? idsDoCatalogo = null)
+    {
+        try
+        {
+            if (deConta != null && !IdDeConta(deConta)) return (null, true);
+            var caminho = deConta == null ? "/conta/insignia" : $"/conta/{deConta}/fichario";
+            var (st, j, texto) = await ChamarComTokenAsync(HttpMethod.Get, caminho, null);
+            if (texto != null) return (null, false);
+            if (st != HttpStatusCode.OK) return (null, st is HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests or HttpStatusCode.Forbidden or HttpStatusCode.BadRequest);
+            return (FicharioDaConta.DoJson(j, idsDoCatalogo), false);
+        }
+        catch (Exception e) { Log.Info("[insignias] ler fichário: " + e.GetType().Name); return (null, false); }
+    }
+
+    /// <summary>Escolhe (ou, com nulo, tira) a insígnia que os amigos veem (<c>POST /conta/insignia</c>). O servidor só aceita insígnia que a conta tem. Ok ou a frase para mostrar.</summary>
+    public async Task<(bool Ok, string? Texto)> EscolherInsigniaAsync(string? insignia)
+    {
+        try
+        {
+            if (insignia != null && (insignia.Length is 0 or > 40 || insignia.Any(ch => !(char.IsAsciiLetterOrDigit(ch) || ch == '-')))) return (false, TextoGenerico);
+            var (st, j, texto) = await ChamarComTokenAsync(HttpMethod.Post, "/conta/insignia", new JsonObject { ["insignia"] = insignia, ["esconder"] = false }); // escolher é mostrar: sem isto, quem tinha "esconder" ligado na conta escolheria e a insígnia seguiria escondida (como o Windows)
+            if (texto != null) return (false, texto);
+            if (st == HttpStatusCode.OK && j?["erro"] == null) return (true, null);
+            return (false, JsonSeguro.Texto(j?["erro"]) switch
+            {
+                "item_indisponivel" => "Você ainda não tem essa insígnia.",
+                _ => FraseDeGrupo(JsonSeguro.Texto(j?["erro"]), JsonSeguro.Texto(j?["texto"])),
+            });
+        }
+        catch (Exception e) { Log.Info("[insignias] escolher: " + e.GetType().Name); return (false, TextoGenerico); }
+    }
+
+    static bool IdDeInsignia(string? id) => id is { Length: > 0 and <= 40 } && id.All(ch => char.IsAsciiLetterLower(ch) || char.IsAsciiDigit(ch) || ch == '-');
+
+    /// <summary>
+    /// Avisa o servidor de que a pessoa já viu a revelação destas insígnias (<c>POST /conta/insignia/vista</c>, corpo <c>{itens:[ids]}</c>, 1 a 50). Devolve o que ainda é novo (o servidor responde <c>novas</c>).
+    /// Falha (sem rede, rota ausente) é <c>Ok = false</c> sem frase: as insígnias seguem novas e a próxima leitura tenta de novo. Não lança.
+    /// </summary>
+    public async Task<(bool Ok, IReadOnlyList<string>? Novas, bool Permanente)> MarcarVistasAsync(IReadOnlyList<string> ids)
+    {
+        try
+        {
+            if (ids.Count is 0 or > VistasPorPedido || !ids.All(IdDeInsignia)) return (false, null, true);
+            var (st, j, texto) = await ChamarComTokenAsync(HttpMethod.Post, "/conta/insignia/vista", new JsonObject { ["itens"] = new JsonArray(ids.Distinct().Select(i => (JsonNode)JsonValue.Create(i)!).ToArray()) });
+            if (texto != null || st != HttpStatusCode.OK || j?["erro"] != null) return (false, null, st == HttpStatusCode.BadRequest); // 400 nunca vai dar certo; rede, 404 (servidor antigo) e 5xx tentam de novo
+            return (true, j?["novas"] is JsonArray n ? Textos(n) : null, false);
+        }
+        catch (Exception e) { Log.Info("[insignias] vistas: " + e.GetType().Name); return (false, null, false); }
+    }
+
+    /// <summary>Grava o destaque (<c>POST /conta/destaque</c>, <c>{insignias:[ids]}</c>, até 3; lista vazia limpa). Ok traz o destaque que o servidor guardou; senão a frase.</summary>
+    public async Task<(bool Ok, string? Texto, IReadOnlyList<string>? Destaque)> DefinirDestaqueAsync(IReadOnlyList<string> ids)
+    {
+        try
+        {
+            if (ids.Count > DestaqueMaximo || ids.Distinct().Count() != ids.Count || !ids.All(IdDeInsignia)) return (false, TextoGenerico, null);
+            var (st, j, texto) = await ChamarComTokenAsync(HttpMethod.Post, "/conta/destaque", new JsonObject { ["insignias"] = new JsonArray(ids.Select(i => (JsonNode)JsonValue.Create(i)!).ToArray()) });
+            if (texto != null) return (false, texto, null);
+            if (st == HttpStatusCode.OK && j?["erro"] == null) return (true, null, j?["destaque"] is JsonArray d ? Textos(d) : ids.ToList());
+            return (false, FraseDeInsignia(j), null);
+        }
+        catch (Exception e) { Log.Info("[insignias] destaque: " + e.GetType().Name); return (false, TextoGenerico, null); }
+    }
+
+    /// <summary>Escolhe a moldura de uma insígnia (<c>POST /conta/insignia</c>, <c>{moldura, moldura_de}</c>; <paramref name="moldura"/> nulo volta a acompanhar o nível, 0 é sem moldura). O servidor recusa acima do nível alcançado.</summary>
+    public async Task<(bool Ok, string? Texto)> DefinirMolduraAsync(string insignia, int? moldura)
+    {
+        try
+        {
+            if (!IdDeInsignia(insignia) || moldura is < 0 or > MolduraMaxima) return (false, TextoGenerico);
+            var (st, j, texto) = await ChamarComTokenAsync(HttpMethod.Post, "/conta/insignia", new JsonObject { ["moldura"] = moldura, ["moldura_de"] = insignia });
+            if (texto != null) return (false, texto);
+            return st == HttpStatusCode.OK && j?["erro"] == null ? (true, null) : (false, FraseDeInsignia(j));
+        }
+        catch (Exception e) { Log.Info("[insignias] moldura: " + e.GetType().Name); return (false, TextoGenerico); }
+    }
+
+    /// <summary>Grava o tipo, a cor e o nome do fichário (<c>POST /conta/fichario-visual</c>); nulo em todos limpa para o padrão. Ids de tipo e cor são os do servidor (só letras minúsculas).</summary>
+    public async Task<(bool Ok, string? Texto, VisualDoFichario? Visual)> DefinirVisualDoFicharioAsync(string? tipo, string? cor, string? nome)
+    {
+        try
+        {
+            nome = string.IsNullOrWhiteSpace(nome) ? null : nome.Trim();
+            bool idRuim(string? s) => s != null && (s.Length is 0 or > 20 || !s.All(char.IsAsciiLetterLower));
+            if (idRuim(tipo) || idRuim(cor) || (nome != null && (nome.Length > NomeDoFicharioMaximo || nome.Any(char.IsControl)))) return (false, TextoGenerico, null);
+            var (st, j, texto) = await ChamarComTokenAsync(HttpMethod.Post, "/conta/fichario-visual", new JsonObject { ["tipo"] = tipo, ["cor"] = cor, ["nome"] = nome });
+            if (texto != null) return (false, texto, null);
+            if (st != HttpStatusCode.OK || j?["erro"] != null) return (false, FraseDeInsignia(j), null);
+            // o visual que o servidor guardou vale (ele pode ter limpado ou ajustado algo); sem o campo na resposta, vale o que foi enviado
+            var guardado = j?["visual"] is JsonObject vo ? FicharioDaConta.VisualDe(vo) : FicharioDaConta.VisualDe(tipo, cor, nome);
+            return (true, null, guardado);
+        }
+        catch (Exception e) { Log.Info("[insignias] visual do fichário: " + e.GetType().Name); return (false, TextoGenerico, null); }
+    }
+
+    /// <summary>A frase de um erro do servidor nas rotas do fichário (as do Windows); o texto do servidor serve de reserva.</summary>
+    public static string FraseDeInsignia(JsonObject? j) => JsonSeguro.Texto(j?["erro"]) switch
+    {
+        "item_indisponivel" => "Você ainda não tem essa insígnia.",
+        "moldura_nao_alcancada" => "Essa moldura ainda não foi alcançada. Escolha uma de nível menor.",
+        "fichario_tipo_invalido" => "Esse tipo de fichário não está liberado para você.",
+        "fichario_cor_invalida" => "Essa cor de fichário não existe.",
+        "fichario_nome_invalido" => "O nome do fichário pode ter até 24 caracteres, sem quebra de linha.",
+        "muitos_pedidos" => "Muitos pedidos seguidos. Espere um minuto e tente de novo.",
+        "nao_encontrado" => "Isso ainda não está liberado na sua conta.",
+        var e => FraseDeGrupo(e, JsonSeguro.Texto(j?["texto"])),
+    };
+
+    static List<string> Textos(JsonArray a) => FicharioDaConta.TextosDe(a);
+
+    static bool IdDeConta(string id) => id.Length == 14 && id.StartsWith("c-", StringComparison.Ordinal) && id.Skip(2).All(ch => char.IsAsciiLetterLower(ch) || char.IsAsciiDigit(ch));
+}

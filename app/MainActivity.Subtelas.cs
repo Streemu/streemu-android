@@ -8,7 +8,7 @@ namespace Streemu.Proto;
 /// </summary>
 public partial class MainActivity
 {
-    enum Subtela { Nenhuma, Transmitir, Novidades }
+    enum Subtela { Nenhuma, Transmitir, Novidades, Fichario }
 
     Subtela _subtela, _subtelaDaTela;
     VoltarDaSubtela? _voltar;
@@ -32,6 +32,7 @@ public partial class MainActivity
     bool EsquecerSubtela()
     {
         if (_subtela == Subtela.Nenhuma) return false;
+        if (_subtela == Subtela.Fichario) AoFecharFichario();
         _subtela = Subtela.Nenhuma;
         TirarVoltar();
         return true;
@@ -67,6 +68,13 @@ public partial class MainActivity
         base.OnBackPressed();
     }
 #pragma warning restore CS0672, CA1422
+
+    /// <summary>Com a live na minitela, o voltar só recolhe o app: no Android 12+, encerrar esta tela fecha junto a minitela que saiu dela (visto no Android 14, 2026-12-19).</summary>
+    public override void Finish()
+    {
+        if (PlayerActivity.Aberto && IsTaskRoot && MoveTaskToBack(true)) return;
+        base.Finish();
+    }
 
     sealed class VoltarDaSubtela : Java.Lang.Object, Android.Window.IOnBackInvokedCallback
     {

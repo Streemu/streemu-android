@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.31",
-  "versionCode": 32,
-  "notas": "- Android: tela Apoiar na estrutura nova (item em Mais e convite no Início)\n- Android: convite único para a tela Apoiar, em cartão no Ao vivo\n- Android: Apoiar sem Toast duplicado no Android 13+\n- Android: tela Apoiar (recado da Mumu e botão para o site de apoio)",
+  "versao": "0.1.32",
+  "versionCode": 33,
+  "notas": "- Libera a entrega 0.1.32: comentário barrado pela trava e Novidades\n- Mostra \"Assistir pela transmissão\" assim que o amigo liga o filme\n- Espera as threads do decodificador em toda saída da tela\n- Solta o decodificador antes de a tela sumir e firma a minitela\n- Mantém um player só por vez e destaca a cor escolhida no fichário\n- Ajusta o fichario apos a revisao: cancelamento, memoria, vistas e _meu\n- Remove o icone alternativo do app\n- Adiciona mimos so do celular: carta que responde a inclinacao, capas do fichario e icone alternativo\n- Adiciona a minitela (Picture-in-Picture) ao sair do app com uma live tocando\n- Pseudonimiza o apelido dos amigos na telemetria do Android\n- Adiciona revelacao das insignias novas, destaque, moldura, personalizar o fichario e arte em alta no Android\n- Adiciona vistas, destaque, moldura, visual do fichario e leitor de pacote na rede\n- Segura o ultimo quadro e evita piscada quando a rede falha ao assistir\n- Manda o pc (hash do ANDROID_ID) no login e na renovacao da conta\n- Trata taxa_espectador no Android: teto de FPS pelo menor monitor",
   "obrigatoria": false,
-  "privado": "f0665575f6cb5bf1a841f59ee2d2f9e6de79d6e4"
+  "privado": "720ab89ca16c95c33d16b8bfe9ce624c51a85ec7"
 }

@@ -130,6 +130,13 @@ public sealed class GroupRoom : ISala
         _ = SendAsync(LiveMessage());
     }
 
+    static readonly System.Text.RegularExpressions.Regex ReConta = new(@"^c-[a-z0-9]{12}\z");
+    /// <summary>Id de conta no formato que o servidor sorteia (<c>c-</c> e 12 letras minúsculas ou dígitos); o pulso de uso só leva ids assim (igual ao app Windows).</summary>
+    public static bool ContaValida(string? id) => id != null && ReConta.IsMatch(id);
+
+    /// <summary>Manda o pulso de uso (<see cref="PulsoDeUso"/>, spec 042, 7.7) à sala; só conectada. Igual ao app Windows.</summary>
+    public Task EnviarUso(JsonObject pulso) => Connected ? SendAsync(pulso) : Task.CompletedTask;
+
     public Task SendTo(string id, JsonObject msg) => SendAsync(new JsonObject { ["t"] = "para", ["para"] = id, ["msg"] = msg });
 
     // o id vem do token que o servidor conferiu: o `ola` não leva id

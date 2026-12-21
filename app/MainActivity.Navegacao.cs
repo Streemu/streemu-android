@@ -53,6 +53,7 @@ public partial class MainActivity
     {
         Sessao.PedirMiniaturas(aba == Aba.Inicio);
         if (aba == Aba.Grupos) Sessao.PedirDetalhesDosGrupos();
+        if (aba == Aba.Mais) PrepararFichario();   // o nível e a insígnia em uso (um pedido por minuto, e nenhum durante a transmissão)
     }
 
     /// <summary>
@@ -197,6 +198,7 @@ public partial class MainActivity
         _conteudo.RemoveAllViews();
         _telaAtual = _aba switch
         {
+            _ when _subtela == Subtela.Fichario => Telas.Fichario(this, FecharSubtela, _ficharioDe, _ficharioNick, AbrirCarta, PersonalizarOFichario),   // vale em qualquer aba: o fichário de um amigo abre pelo Início e pelo Grupos
             Aba.Inicio when _subtela == Subtela.Transmitir => Telas.Transmitir(this, FecharSubtela, EscolherQualidade, EscolherSom, ComecarTransmissao),
             Aba.Mais when _subtela == Subtela.Novidades => Telas.Novidades(this, FecharSubtela, Novidades.Ler(), Atualizacao.VersaoInstalada, MostrarNaoLancado),
             Aba.Inicio => Telas.Inicio(this, Assistir, () => Convites.PedirCriacao(this), () => Convites.PedirConvite(this),
@@ -207,7 +209,7 @@ public partial class MainActivity
             Aba.Cinema => Telas.Cinema(this, TenhoOArquivo, BaixarOFilme, AssistirBaixado, a => Filme.BaixarFilme.Parar(Streemu.Util.JsonSeguro.Texto(a["filme"]) ?? ""), AssistirPelaTransmissao, CriarSessao),
             Aba.Arquivos when EnvioArquivos.EnvioDeArquivos.Liberado => Telas.Arquivos(this, _estadoArquivos, AcoesArquivos(), EnvioArquivos.EnvioDeArquivos.Fluxo, AmigosOnline()),
             Aba.Arquivos => Telas.EmBreve(this, Resource.Drawable.mumu_dormindo, "Arquivos em breve", "Enviar fotos, vídeos e documentos direto para um amigo."),
-            _ => Telas.Mais(this, TrocarApelido, ConfirmarSaida, () => AbrirSubtela(Subtela.Novidades), MenuDoAvatar, AbrirApoiar),
+            _ => Telas.Mais(this, TrocarApelido, ConfirmarSaida, () => AbrirSubtela(Subtela.Novidades), MenuDoAvatar, AbrirApoiar, () => AbrirFichario()),
         };
         _abaDaTela = _aba;
         _subtelaDaTela = _subtela;

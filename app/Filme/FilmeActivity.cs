@@ -74,11 +74,36 @@ public partial class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
     volatile bool _aceito;
     volatile string? _recusa;
 
+    static readonly List<FilmeActivity> Vivas = new();
+
+    /// <summary>
+    /// As contas do outro lado do filme agora, ou nulo se não há (pulso de uso, spec 042, 7.7): como anfitrião, quem está conectado; como espectador, o anfitrião
+    /// com a ligação de pé. Filme sem ninguém do outro lado é arquivo local e não conta.
+    /// </summary>
+    /// <summary>Barato: há alguma tela de filme aberta?</summary>
+    internal static bool TemTela() { lock (Vivas) return Vivas.Count > 0; }
+
+    internal static List<string>? ContasDoFilme()
+    {
+        List<string>? r = null;
+        lock (Vivas)
+            foreach (var a in Vivas)
+            {
+                if (a._fechando) continue;
+                if (a._anf) { if (a._host?.ContasLigadas() is { Count: > 0 } c) (r ??= new()).AddRange(c); }
+                else if (a._link is { Connected: true } && a._anfitriao.Length > 0) (r ??= new()).Add(a._anfitriao);
+            }
+        return r;
+    }
+
     protected override void OnCreate(Bundle? b)
     {
         base.OnCreate(b);
+        lock (Vivas) Vivas.Add(this);
+        TelemetriaEssencial.Anotar("feature_filme");   // uso contado ao abrir a tela do filme (camada essencial)
         Atualizacao.Iniciar(this);
         if (Atualizacao.BloqueiaSala) { Finish(); return; }
+        PlayerActivity.FecharAberto();   // live na minitela: o filme toma o lugar dela
         Window!.AddFlags(WindowManagerFlags.KeepScreenOn);
         if (OperatingSystem.IsAndroidVersionAtLeast(28)) Window.Attributes!.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
         var i = Intent!;
@@ -563,6 +588,7 @@ public partial class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
     protected override void OnDestroy()
     {
         _fechando = true;
+        lock (Vivas) Vivas.Remove(this);
         DesligarAcompanhar();
         _cts.Cancel();
         Sessao.Mensagem -= AoReceberSala;

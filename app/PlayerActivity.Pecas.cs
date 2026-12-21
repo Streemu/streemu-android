@@ -56,6 +56,14 @@ public partial class PlayerActivity
         AplicarSom();
         AtualizarBotoesMulti();
         AtualizarNumeros();
+        AtualizarTelaAcesa();
+    }
+
+    /// <summary>A tela só fica acesa com alguma live tocando ou conectando: na minitela, o aviso de live terminada ficava por cima dos outros apps sem deixar o celular apagar.</summary>
+    void AtualizarTelaAcesa()
+    {
+        if (_molduras.Any(x => x.Peca.Fase != FaseDaPeca.Erro)) Window?.AddFlags(WindowManagerFlags.KeepScreenOn);
+        else Window?.ClearFlags(WindowManagerFlags.KeepScreenOn);
     }
 
     /// <summary>O estado de uma peça mudou (espera, erro, primeiro quadro, tamanho do vídeo): redesenha a moldura e, na primeira imagem, mostra os controles.</summary>
@@ -64,6 +72,8 @@ public partial class PlayerActivity
         if (_fechando || !_molduras.Contains(m)) return;
         var p = m.Peca;
         m.Atualizar();
+        AtualizarMinitela();
+        AtualizarTelaAcesa();
         _fases.TryGetValue(m, out var antes);
         _fases[m] = p.Fase;
         if (m == _doSom) AtualizarBarra();

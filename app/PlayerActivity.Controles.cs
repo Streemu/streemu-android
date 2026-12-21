@@ -114,6 +114,12 @@ public partial class PlayerActivity
     /// <summary>Mostra (e agenda para esconder em 3 s) ou esconde os controles, com um esmaecer curto.</summary>
     void Controles(bool mostrar)
     {
+        if (_emMinitela) mostrar = false;   // na minitela nada fica por cima do vídeo
+        ControlesNormal(mostrar);
+    }
+
+    void ControlesNormal(bool mostrar)
+    {
         _ui.RemoveCallbacks(_esconder);
         _controlesVisiveis = mostrar;
         foreach (var v in new View[] { _barra, _botoes })
@@ -291,6 +297,6 @@ public partial class PlayerActivity
         int icone = _destaque ? Resource.Drawable.ic_grade : Resource.Drawable.ic_destaque;
         string texto = _destaque ? "Dividir as lives em grade" : "Uma live grande e as outras embaixo";
         foreach (var b in new[] { _btModo, _btLayout }) { b.SetImageResource(icone); b.ContentDescription = texto; }
-        _btLayout.Visibility = _molduras.Count > 1 && !_controlesVisiveis ? ViewStates.Visible : ViewStates.Gone;
+        _btLayout.Visibility = _molduras.Count > 1 && !_controlesVisiveis && !_emMinitela ? ViewStates.Visible : ViewStates.Gone;
     }
 }

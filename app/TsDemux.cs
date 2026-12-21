@@ -18,6 +18,8 @@ sealed class TsDemux
 
     /// <summary>Um quadro de vídeo: bytes em Annex-B e PTS em unidades de 90 kHz.</summary>
     public Action<byte[], long>? Quadro { get => _video.Pronto; set => _video.Pronto = value; }
+    /// <summary>Faltou pacote TS do vídeo (buraco no contador de continuidade). Chamado na mesma thread que alimenta, antes do quadro seguinte sair.</summary>
+    public Action? VideoPerdido { get => _video.Perdeu; set => _video.Perdeu = value; }
     /// <summary>Um PES de áudio Opus (um ou mais pacotes, cada um com o cabeçalho de controle do TS) e o PTS em 90 kHz.</summary>
     public Action<byte[], long>? Audio { get => _audio.Pronto; set => _audio.Pronto = value; }
     /// <summary>Canais do Opus, como a PMT informou (2 se não informou).</summary>
@@ -90,6 +92,7 @@ sealed class TsDemux
     {
         public int Pid = -1;
         public Action<byte[], long>? Pronto;
+        public Action? Perdeu;
         public long Descontinuidades, Descartados;
         int _cc = -1;
         readonly MemoryStream _pes = new();
@@ -102,7 +105,9 @@ sealed class TsDemux
         public void Pacote(ReadOnlySpan<byte> carga, bool inicio, int cc)
         {
             // contador de continuidade: um buraco = pacote TS perdido = o PES atual chegou incompleto
-            if (_cc >= 0 && cc != ((_cc + 1) & 0x0F) && cc != _cc) { Descontinuidades++; _quebrado = true; }
+            // Avisa na hora (e não só quando o PES quebrado é descartado): se o pacote perdido era o primeiro do PES, o resto dele nem é montado e o
+            // descarte nunca é contado. O quadro seguinte (um P) ficaria sem a referência e o decodificador mostraria mancha até o próximo IDR.
+            if (_cc >= 0 && cc != ((_cc + 1) & 0x0F) && cc != _cc) { Descontinuidades++; _quebrado = true; Perdeu?.Invoke(); }
             _cc = cc;
 
             if (inicio)

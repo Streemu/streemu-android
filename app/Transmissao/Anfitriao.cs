@@ -53,7 +53,27 @@ sealed class Anfitriao : IDisposable
     /// <summary>A transmissão acabou sozinha (trocou de grupo, saiu da conta, a sala fechou). Texto para a tela. Vem de qualquer thread.</summary>
     public event Action<string>? Encerrou;
 
+    /// <summary>As contas de quem assiste esta live agora (ligação de pé), ou nulo se não estou transmitindo; vazio = no ar sem plateia (ainda é uso, spec 042, 7.7).</summary>
+    /// <summary>Barato (sem montar lista): há live no ar? Deixa o pulso de uso ficar devagar quando nada está em uso.</summary>
+    public static bool NoAr => Ativo is { _rodando: true };
+
+    public static List<string>? ContasQueAssistem()
+    {
+        if (Ativo is not { } a || !a._rodando) return null;
+        lock (a._gate) return a._espectadores.Values.Where(e => e.Link.Connected).Select(e => e.Link.PeerId).Distinct().ToList();
+    }
+
     public string StreamId => _streamId;
+
+    /// <summary>
+    /// A taxa do monitor de cada espectador (<c>taxa_espectador</c>). A captura do celular é fixa em 60 fps (Captura, ConfigCaptura.Fps), então o teto
+    /// nunca a reduz: <see cref="TaxaDosEspectadores.Teto(int, int?)"/> só atua acima de 60 e nunca desce de 60. PONTO DE APLICAÇÃO: se a captura passar a aceitar mais de
+    /// 60 fps, quem a configura chama <see cref="TetoDeFps"/> com o FPS pedido (a cada troca de espectador, não num timer) e reabre a captura quando o valor mudar.
+    /// </summary>
+    readonly TaxaDosEspectadores _taxas = new();
+
+    /// <summary>O FPS que a live pode ter agora, dado o pedido: limitado pelo menor monitor entre quem assiste (validade de 75 s), nunca abaixo de 60. Barato: sem timer, a validade se confere aqui.</summary>
+    public int TetoDeFps(int fpsPedido) => _taxas.Teto(fpsPedido, DateTime.UtcNow);
     public int Assistindo { get { lock (_gate) return _espectadores.Count; } }
 
     /// <param name="kbps">A taxa pedida ao encoder: dimensiona a fila de cada espectador.</param>
@@ -124,6 +144,11 @@ sealed class Anfitriao : IDisposable
         {
             case "quero_assistir":
                 _ = Task.Run(() => AceitarAsync(de, apelido, sid, JsonSeguro.Texto(msg["sala"]) ?? "", JsonSeguro.Texto(msg["codigo"]) ?? ""));
+                break;
+            case TaxaDosEspectadores.Tipo:
+                // só quem é o outro lado da ligação fala por ela; app antigo não manda e então não limita
+                lock (_gate) { if (!_espectadores.TryGetValue(sid, out var dono) || dono.Link.PeerId != de) return; }
+                _taxas.Registrar(sid, msg, DateTime.UtcNow);
                 break;
             case "reabrir_player":
                 Espectador? e;
@@ -242,12 +267,13 @@ sealed class Anfitriao : IDisposable
             if (!_espectadores.Remove(sid, out e)) return;
             _lista = _espectadores.Values.ToArray();
         }
+        _taxas.Esquecer(sid);
         e.Fim = true;
         e.Acordar();
         Task? aviso = null;
         if (avisar && _sala is { } sala) aviso = sala.SendTo(e.Link.PeerId, new JsonObject { ["tipo"] = "parar", ["sessao"] = sid });
         Log.Info($"Ligação com {e.Apelido} encerrada.");
-        Telemetria.Evento("live_fim", new JsonObject { ["papel"] = "transmite", ["transmissao"] = _streamId, ["ligacao"] = sid, ["outro_apelido"] = e.Apelido,
+        Telemetria.Evento("live_fim", new JsonObject { ["papel"] = "transmite", ["transmissao"] = _streamId, ["ligacao"] = sid, ["outro_apelido"] = Streemu.Util.Pseudonimos.Para(e.Link.PeerId, e.Apelido),
             ["minutos"] = Math.Round((Environment.TickCount64 - e.CriadoEm) / 60000.0, 1), ["motivo"] = avisar ? "parou_a_live" : "espectador_saiu" });
         // liberar o relay espera a resposta da Cloudflare: fora da thread de quem chamou
         var t = Task.Run(() => { try { aviso?.Wait(1500); } catch { } e.Link.Dispose(); });

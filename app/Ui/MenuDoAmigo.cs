@@ -16,13 +16,15 @@ static class MenuDoAmigo
     {
         bool marcado = EstadoDeAcompanhar.Amigos.TryGetValue(amigoId, out int minutosDele);
         var acoes = new List<AcaoDaFolha>();
+        if (tela is MainActivity principal && Streemu.Proto.Insignias.FicharioDoApp.Liberado && amigoId != Sessao.Conta.ContaId)   // o de um amigo de um grupo em comum; o meu abre pela aba Mais
+            acoes.Add(new AcaoDaFolha(Resource.Drawable.ic_olho, "Ver fichário", () => principal.AbrirFichario(amigoId, nick)));
         foreach (var (texto, minutos) in Prazos)
             acoes.Add(new AcaoDaFolha(Resource.Drawable.ic_olho, texto, () => Marcar(amigoId, minutos), Marcada: marcado && minutosDele == minutos));
         if (ServicoDeAcompanhar.EsperaDe(amigoId) != null)
             acoes.Add(new AcaoDaFolha(Resource.Drawable.ic_fechar, "Parar de esperar", () => { ServicoDeAcompanhar.Parar(amigoId); Sessao.Avisar(); }));
         if (marcado)
             acoes.Add(new AcaoDaFolha(Resource.Drawable.ic_fechar, "Não acompanhar mais", () => Marcar(amigoId, null)));
-        FolhaDeAcoes.Mostrar(tela, $"Continuar assistindo {nick}", acoes);
+        FolhaDeAcoes.Mostrar(tela, nick, acoes);   // o título era só "Continuar assistindo": agora a folha também abre o fichário
     }
 
     static void Marcar(string amigoId, int? minutos)

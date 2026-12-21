@@ -45,12 +45,13 @@ public partial class MainActivity : Android.App.Activity
         Tema.Aplicar(this);               // antes do base.OnCreate: o estilo do Android (menus, campos) tem que valer antes de a janela montar
         SetTheme(Tema.EstiloDaTela);
         base.OnCreate(savedInstanceState);
+        PlayerActivity.FecharSessaoNoFim = false;   // a pessoa voltou com a live ainda na minitela: a sessão continua
         Atualizacao.Iniciar(this);
 #if DEBUG
         if (!Atualizacao.BloqueiaSala && (Intent?.GetStringExtra("codigos") ?? Intent?.GetStringExtra("codigo")) is { Length: > 0 } codigo)
         {
             StartActivity(new Intent(this, typeof(PlayerActivity)).PutExtra("codigos", codigo).PutExtra("limite_lives", Intent!.GetIntExtra("limite_lives", 0)).PutExtra("latencia_srt", Intent!.GetIntExtra("latencia_srt", 0)));
-            Finish();
+            base.Finish();   // o Finish daqui só recolheria o app se já houvesse um player aberto
             return;
         }
 #endif
@@ -136,6 +137,7 @@ public partial class MainActivity : Android.App.Activity
         if (_raiz == null) return;
         Atualizacao.Mostrar(this);
         ConferirConvite();
+        RevelarGuardadas();   // MainActivity.Fichario.cs: a revelação que chegou com o app em segundo plano
         // voltando do navegador: o campo do código já pronto para digitar
         if (_codigo != null) { _codigo.RequestFocus(); MostrarTeclado(_codigo); }
     }
@@ -336,8 +338,9 @@ public partial class MainActivity : Android.App.Activity
     /// <summary>Saindo do app pelo voltar (não é rotação nem o Android pausando): fecha a sessão do diagnóstico.</summary>
     protected override void OnDestroy()
     {
-        if (_raiz != null && IsFinishing) Telemetria.Fechar();
+        if (_raiz != null && IsFinishing) { if (PlayerActivity.Aberto) PlayerActivity.FecharSessaoNoFim = true; else Telemetria.Fechar(); }
         Convites.Fechar();
+        Streemu.Proto.Insignias.FicharioDoApp.AoTerNovas = null;   // a Activity morre; o callback seguraria ela na memória
         base.OnDestroy();
     }
 }

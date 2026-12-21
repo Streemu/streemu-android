@@ -205,7 +205,8 @@ static class Atualizacao
 
     public static void Atualizar()
     {
-        if (_tela is not { } tela || Disponivel is not { } nova || EmLive || Ocupado) return;
+        if (_tela is not { } tela || Disponivel is not { } nova || Ocupado) return;
+        if (EmLive) { Avisar("Feche a live para atualizar."); return; }   // com a minitela dá para tocar em Atualizar assistindo
         if (_baixado) { ConfirmarInstalacao(tela, nova); return; }
         if (NoWifi()) { Baixar(nova, instalar: true, exigirWifi: true); return; }
         string tamanho = (nova.Tamanho / (1024.0 * 1024)).ToString("0.0", CultureInfo.CurrentCulture);

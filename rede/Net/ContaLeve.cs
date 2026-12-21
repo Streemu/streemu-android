@@ -39,6 +39,17 @@ public sealed partial class ContaLeve
 
     readonly Func<string?>? _apelidoSalvo;
 
+    /// <summary>Quem dá o <c>pc</c> deste aparelho (spec 029, 8.2: hash do ANDROID_ID, 16 hex minúsculos; o app define). Vai no iniciar e no renovar, como no Windows; fora do formato ou sem delegado, não vai. Nunca manda <c>hw</c>.</summary>
+    public Func<string?>? IdPc { get; set; }
+
+    JsonObject ComPc(JsonObject corpo)
+    {
+        string? pc = null;
+        try { pc = IdPc?.Invoke(); } catch (Exception) { }
+        if (pc is { Length: 16 } && pc.All(ch => ch is (>= '0' and <= '9') or (>= 'a' and <= 'f'))) corpo["pc"] = pc;
+        return corpo;
+    }
+
     /// <param name="apelido">Nome do dispositivo (o que aparece na lista de dispositivos da conta).</param>
     /// <param name="apelidoSalvo">Só para a migração: o apelido que a pessoa salvou antes da spec 027 (nulo ou vazio se não há um de verdade).
     /// Vai no /conta/renovar enquanto a conta não tem nome, e o servidor adota se for válido.</param>
@@ -54,7 +65,7 @@ public sealed partial class ContaLeve
         servidor = servidor.TrimEnd('/');
         string verificador = B64(RandomNumberGenerator.GetBytes(32)), segredo = B64(RandomNumberGenerator.GetBytes(32));
         string desafio = B64(SHA256.HashData(Encoding.UTF8.GetBytes(verificador)));
-        var (st, j) = await Chamar(servidor, "/conta/login/iniciar", new JsonObject { ["desafio"] = desafio, ["acao"] = "entrar" });
+        var (st, j) = await Chamar(servidor, "/conta/login/iniciar", ComPc(new JsonObject { ["desafio"] = desafio, ["acao"] = "entrar" }));
         if (st != HttpStatusCode.OK || j?["pedido"]?.GetValue<string>() is not string pedido)
             return (null, $"o servidor não aceitou começar o login ({(int)st} {Texto(j)})");
         lock (_gate) { _pedido = pedido; _verificador = verificador; _segredoNovo = segredo; _servidorNovo = servidor; }
@@ -102,7 +113,7 @@ public sealed partial class ContaLeve
             // só apaga quando o segredo não abre nunca mais; falha passageira (o Keystore subindo depois do boot) não desloga ninguém
             catch (Exception e) when (e is CryptographicException or FormatException) { Apagar(); return null; }
             catch (Exception) { return null; }
-            var (st, j) = await Chamar(Servidor!, "/conta/renovar", new JsonObject { ["dispositivo"] = _dispositivo, ["segredo"] = segredo, ["apelido"] = ApelidoDeMigracao() });
+            var (st, j) = await Chamar(Servidor!, "/conta/renovar", ComPc(new JsonObject { ["dispositivo"] = _dispositivo, ["segredo"] = segredo, ["apelido"] = ApelidoDeMigracao() }));
             if (st == HttpStatusCode.OK && j?["acesso"] != null) { Guardar(j); lock (_gate) return _acesso; }
             if (j?["erro"]?.GetValue<string>() == "conta_invalida") Apagar();
             return null;

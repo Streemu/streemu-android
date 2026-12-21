@@ -65,6 +65,7 @@ public partial class MainActivity
         if (requestCode != CodigoProjecao) return;
         if (resultCode != Result.Ok || data == null) { Toast.MakeText(this, "A captura da tela não foi permitida.", ToastLength.Short)?.Show(); return; }
         bool audio = SomDaTransmissao.Ligado(this) && AudioPermitido();
+        PlayerActivity.FecharAberto();   // live na minitela: sai antes de o celular começar a transmitir
         ServicoTransmissao.Iniciar(this, (int)resultCode, data, Qualidade.IndiceEscolhido(this), audio);
     }
 
