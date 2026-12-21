@@ -4,6 +4,9 @@ frases curtas, sem causa técnica e sem nome de pessoa (o arquivo vai para o rep
 PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última versão); quem lança renomeia a seção para a versão.
 -->
 
+## 0.1.34 — 2026-12-21
+- **Privacidade no Cinema:** o nome do filme não vai mais no diagnóstico que o app envia.
+
 ## 0.1.33 — 2026-12-21
 - O Início mostra o nível, a insígnia em uso, a moldura e a cor do nome de cada um (para quem tem as insígnias liberadas). Toque no rosto para ver a insígnia.
 - A insígnia grande agora tem os mesmos efeitos do PC: passe o dedo para inclinar, use dois dedos para aproximar e toque para ver o verso.

@@ -383,7 +383,7 @@ public partial class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
         s.Mudou += () => RunOnUiThread(AtualizarBotao);
         _espera.Visibility = ViewStates.Gone;
         _barra.Visibility = ViewStates.Visible;
-        LogApp.Info($"[filme] espectador: {_titulo} ({_filme})");
+        LogApp.Info($"[filme] espectador do arquivo ({_filme})");
         // o anfitrião só deixa o primeiro ▶ valer depois de todos "prontos" (4.3); o arquivo já bateu pela identidade
         t.SendControl(new JsonObject { ["type"] = "filme_pronto", ["filme"] = _filme, ["pronto"] = true, ["nome"] = Sessao.Apelido, ["id"] = meuId, ["primeiro"] = true });
         _ = Task.Run(() => Painel(_cts.Token));
@@ -423,7 +423,7 @@ public partial class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
         s.Mudou += () => RunOnUiThread(AtualizarBotao);
         _espera.Visibility = ViewStates.Gone;
         _barra.Visibility = ViewStates.Visible;
-        LogApp.Info($"[filme] espectador pela transmissão: {_titulo} ({_filme}) · {JsonSeguro.Texto(info["perfil"])}");
+        LogApp.Info($"[filme] espectador pela transmissão ({_filme}) · {JsonSeguro.Texto(info["perfil"])}");
         // como a StreamTela: primeiro a linha do tempo do anfitrião, depois a época (a Sessao espera o dado do ponto chegar no cache)
         if (info["estado"] is JsonObject estado)
         {
@@ -495,7 +495,7 @@ public partial class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
         _espera.Visibility = ViewStates.Gone;
         _barra.Visibility = ViewStates.Visible;
         _painelAnf.Visibility = ViewStates.Visible;
-        LogApp.Info($"[filme] anfitrião: {_titulo} ({_filme})");
+        LogApp.Info($"[filme] anfitrião ({_filme})");
         _ = Task.Run(() => Painel(_cts.Token));
     }
 

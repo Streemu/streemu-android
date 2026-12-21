@@ -34,7 +34,7 @@ static class CinemaSala
                     || a.Msg["stream"]?.ToJsonString() != msg["stream"]?.ToJsonString();   // a transmissão liga logo depois de abrir: sem isto o "Assistir pela transmissão" só aparecia ao trocar de aba (2026-12-20)
                 Abertos[de] = (msg, DateTime.Now); _limpeza ??= new Timer(_ => Limpar(), null, 5000, 5000);
             }
-            if (sessaoNova) Log.Info($"[filme] {apelido} abriu \"{JsonSeguro.Texto(msg["nome"])}\".");   // o anúncio se repete a cada poucos segundos: só a sessão nova entra no log
+            if (sessaoNova) Log.Info($"[filme] {apelido} abriu um filme.");   // sem o título: o log vai para a telemetria. O anúncio se repete a cada poucos segundos: só a sessão nova entra no log
             if (novo) Sessao.Avisar();
             return true;
         }

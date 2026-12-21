@@ -511,6 +511,7 @@ static class Telemetria
         t = TokensDaConta.Replace(t, "***");
         t = Bearer.Replace(t, "Bearer ***");
         t = Jwt.Replace(t, "***");
+        t = Streemu.Util.SemNomeDeVideo.Limpar(t);   // o nome do arquivo diz o que a pessoa assiste
         return Mac.Replace(t, "<MAC>");
     }
 

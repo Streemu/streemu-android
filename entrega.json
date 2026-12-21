@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.33",
-  "versionCode": 34,
-  "notas": "- Da graca ao cancelamento do download compartilhado do pacote\n- Junta os pedidos do mesmo pacote em um download so\n- Cancela a fila das molduras quando a ultima vista da chave sai\n- Registra a versão da WebView no perfil da telemetria\n- Acerta a carta grande com moldura apos a revisao\n- Mostra a moldura na insignia grande sem o motor\n- Acerta a fila das miniaturas com moldura apos a revisao\n- Mostra a insígnia com moldura também no Início\n- Mostra a insignia com moldura nas miniaturas do fichario\n- Deixa a inclinação pelo dedo mais sensível no celular\n- Acertos da revisão: prazo no download, live com a insígnia aberta, troca de conta e filas\n- Acerta os ícones das barras com a insígnia aberta no tema claro\n- Pede a WebView 120 para o motor das insígnias\n- Desenha a insígnia menor na página para caber no limite de camadas da WebView\n- Corrige o carregamento do motor e o centro da insígnia parada",
+  "versao": "0.1.34",
+  "versionCode": 35,
+  "notas": "- Fecha brechas da barreira que tira o nome do filme do log\n- Tira o título do filme do log que vai para a telemetria",
   "obrigatoria": false,
-  "privado": "2e5f13dd3ec723fe462298fed674b2cf12bb34c8"
+  "privado": "5bf3d1aa18b5011d8151bc5b09ee1391012be0a9"
 }
