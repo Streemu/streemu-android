@@ -253,7 +253,7 @@ public partial class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
             _aviso.Text = texto;
             _aviso.Visibility = ViewStates.Visible;
             if (_sumirAviso != null) _ui.RemoveCallbacks(_sumirAviso);
-            _sumirAviso = new Java.Lang.Runnable(() => _aviso.Visibility = ViewStates.Gone);
+            _sumirAviso = new Java.Lang.Runnable(MostrarAvisoFixo);
             _ui.PostDelayed(_sumirAviso, 4500);
         });
     }
@@ -566,6 +566,7 @@ public partial class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
                     _tempo.Text = double.IsNaN(dur) ? SessaoFilme.Tempo(pos) : $"{SessaoFilme.Tempo(pos)} / {SessaoFilme.Tempo(dur)}";
                     if (!_arrastando && !double.IsNaN(dur) && dur > 0) _linha.Progress = (int)Math.Clamp(pos / dur * 1000, 0, 1000);
                     AtualizarBotao();
+                    OlharSinal();
                 });
                 if (n++ % 4 == 0)
                     Logcat.Info("Streemu", FormattableString.Invariant($"FILME erro={s.UltimoErroMs:F1} vel={s.Velocidade:F3}"));
@@ -582,6 +583,7 @@ public partial class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
         MarcarFimParaAcompanhar();   // spec 038: daqui conta o prazo da volta
         try { _sessao?.Dispose(); } catch (Exception e) { LogApp.Info("[filme] fechar a sessão: " + e.Message); }
         _sessao = null; _player = null; _pstream = null;   // a Sessao fecha o player
+        AvisoFixo(null);   // "o filme segue" não vale mais, seja qual for o motivo do fim
         Falhou(aviso);
         _barra.Visibility = ViewStates.Gone;
     }
@@ -603,12 +605,21 @@ public partial class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
             if (h != null) _ = h.FecharAsync().ContinueWith(_ => ServicoCinema.Parar(app));   // filme_fim x3, filme_fechado e as ligações 1 s depois
             else ServicoCinema.Parar(app);
         }
-        var link = _link; _link = null;
-        if (link != null && Sessao.Sala is { } sala) _ = sala.SendTo(_anfitriao, new JsonObject { ["tipo"] = "filme_parar", ["sessao"] = _sid });
+        var link = AvisarSaida();
         try { _sessao?.Dispose(); } catch (Exception e) { LogApp.Info("[filme] fechar a sessão: " + e.Message); }
         if (link != null) Task.Run(link.Dispose);
         base.OnDestroy();
     }
+
+    /// <summary>Avisa o anfitrião, pela sala, que esta ligação acabou, e a tira da tela. Quem chama a fecha.</summary>
+    PeerLink? AvisarSaida()
+    {
+        var link = _link; _link = null;
+        if (link != null && Sessao.Sala is { } sala) _ = sala.SendTo(_anfitriao, new JsonObject { ["tipo"] = "filme_parar", ["sessao"] = _sid });
+        return link;
+    }
+
+    void SoltarLigacao() { if (AvisarSaida() is { } link) Task.Run(link.Dispose); }
 
     static string IdAleatorio(int n)
     {

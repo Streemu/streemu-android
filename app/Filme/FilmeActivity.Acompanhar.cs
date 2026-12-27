@@ -48,6 +48,7 @@ public partial class FilmeActivity
     void VoltarSeAcompanhado()
     {
         if (_terminouEm is not { } fim || _voltando || _fechando) return;
+        if (!_naTela) return;   // o Android não deixa abrir tela em segundo plano: esta fecharia e a nova não abriria
         if (!ServicoDeAcompanhar.PrazoVale(_anfitriao, fim)) return;
         if (ServicoDeAcompanhar.FilmeTransmitido(_anfitriao) is not { } anuncio) return;
         // o anúncio do filme que acabou ainda pode estar na lista por até 20 s: só vale um que chegou depois do fim

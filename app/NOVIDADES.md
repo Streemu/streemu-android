@@ -4,6 +4,9 @@ frases curtas, sem causa técnica e sem nome de pessoa (o arquivo vai para o rep
 PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última versão); quem lança renomeia a seção para a versão.
 -->
 
+## 0.1.42 — 2026-12-27
+- **Cinema, assistindo:** se quem passa o filme sumir de repente, o celular avisa e, depois de 30 segundos, diz que a conexão caiu em vez de ficar parado.
+
 ## 0.1.41 — 2026-12-27
 - **Cinema com o seu celular passando o filme:** quem perde a conexão volta no ponto certo, sem fazer o filme recarregar para os outros (menos em arquivos muito pesados).
 

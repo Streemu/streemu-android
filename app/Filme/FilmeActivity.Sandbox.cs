@@ -36,6 +36,7 @@ public partial class FilmeActivity
             ["papel"] = _anf ? "anfitriao" : _stream ? "espectador_transmissao" : "espectador_arquivo",
             ["filme"] = _filme, ["titulo"] = _titulo, ["anfitriao"] = _anfitriaoNome,
             ["fechando"] = _fechando,
+            ["sinal"] = _anf ? null : _sinal.Fase.ToString(),   // Normal, SemSinal ou Caiu
         };
         if (_sessao is { } s)
         {

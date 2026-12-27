@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.41",
-  "versionCode": 42,
-  "notas": "- Um engasgo na volta não joga fora o trecho inteiro do filme\n- Segura a fila de quem volta em cena pesada e não atrasa a imagem nos pulos\n- Faz quem volta de uma queda no filme começar antes da posição",
+  "versao": "0.1.42",
+  "versionCode": 43,
+  "notas": "- Dá 30 s inteiros a quem volta ao filme e não fecha a tela escondida\n- Corrige o que a revisão achou no aviso de sinal do Cinema\n- Encerra o filme de quem assiste quando o anfitrião some",
   "obrigatoria": false,
-  "privado": "1674bdae84eeb8fe451d916eb54bae6eef45977b"
+  "privado": "beaec8abdb051a0c06e82f01b777b1208bd1c665"
 }
