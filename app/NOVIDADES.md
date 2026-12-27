@@ -4,6 +4,9 @@ frases curtas, sem causa técnica e sem nome de pessoa (o arquivo vai para o rep
 PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última versão); quem lança renomeia a seção para a versão.
 -->
 
+## 0.1.43 — 2026-12-27
+- Corrige o app fechando sozinho ao cancelar o envio de um arquivo ou filme enquanto o celular ainda lia o arquivo.
+
 ## 0.1.42 — 2026-12-27
 - **Cinema, assistindo:** se quem passa o filme sumir de repente, o celular avisa e, depois de 30 segundos, diz que a conexão caiu em vez de ficar parado.
 

@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.42",
-  "versionCode": 43,
-  "notas": "- Dá 30 s inteiros a quem volta ao filme e não fecha a tela escondida\n- Corrige o que a revisão achou no aviso de sinal do Cinema\n- Encerra o filme de quem assiste quando o anfitrião some",
+  "versao": "0.1.43",
+  "versionCode": 44,
+  "notas": "- Não fecha o app quando a leitura do filme falha depois da época mudar\n- Corrige o app fechando ao cancelar um envio no meio da leitura",
   "obrigatoria": false,
-  "privado": "beaec8abdb051a0c06e82f01b777b1208bd1c665"
+  "privado": "3421cfa8ca5b67ab5c7e846c9e444047ca1b28ce"
 }

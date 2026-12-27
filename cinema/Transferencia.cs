@@ -54,6 +54,7 @@ static class Pacote
         pkt[..Cab].CopyTo(nonce);
         try { aes.Decrypt(nonce, pkt.Slice(Cab, n), pkt.Slice(Cab + n, Tag), claro[..n], pkt[..Cab]); return true; }
         catch (CryptographicException) { return false; }
+        catch (ObjectDisposedException) { return false; } // pacote que chega com a transferência fechando
     }
 
     public static uint Sal() => (uint)RandomNumberGenerator.GetInt32(int.MaxValue) ^ ((uint)RandomNumberGenerator.GetInt32(2) << 31);
@@ -118,7 +119,7 @@ static class Simulador
                     tratar(it.Pkt);
                 }
             }
-            catch (Exception e) when (!fim()) { Log.Info($"[filme] simulador parou: {e.Message}"); }
+            catch (Exception e) { if (!fim()) Log.Info($"[filme] simulador parou: {e.Message}"); }
             finally { Pacote.timeEndPeriod(1); }
         }) { IsBackground = true, Name = "filme-simulador" }.Start();
         return pkt => { if (Random.Shared.NextDouble() >= Perda) fila.Add((AteComExtra(Stopwatch.GetTimestamp()), pkt.ToArray())); };
@@ -522,7 +523,9 @@ public sealed class Emissor : IDisposable
                 if (!mandou || fichas < Pacote.Frag) Thread.Sleep(1);
             }
         }
-        catch (Exception e) when (!_fim) { Log.Info($"[filme] o envio do arquivo parou: {e.Message}"); }
+        // sem filtro: o Dispose só espera 500 ms e descarta as chaves; uma leitura mais lenta que isso (cartão de memória, arquivo na nuvem) volta e as usa,
+        // e exceção que sai de uma thread derruba o app inteiro
+        catch (Exception e) { if (!_fim) Log.Info($"[filme] o envio do arquivo parou: {e.Message}"); }
         finally
         {
             Pacote.timeEndPeriod(1);
@@ -651,7 +654,7 @@ public sealed class Receptor : IDisposable
                 Thread.Sleep(20);
             }
         }
-        catch (Exception e) when (!_fim) { Log.Info($"[filme] o pedido de pedaços parou: {e.Message}"); }
+        catch (Exception e) { if (!_fim) Log.Info($"[filme] o pedido de pedaços parou: {e.Message}"); } // sem filtro, como no Emissor
         finally { Pacote.timeEndPeriod(1); }
     }
 

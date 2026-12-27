@@ -331,8 +331,9 @@ public sealed class EnvioFilmeCopia : IDisposable
             if (!Vale(fonte)) return;
             Repartir(fonte, epoca);
         }
-        catch (Exception e) when (Vale(fonte))
+        catch (Exception e)
         {
+            if (!Vale(fonte)) return;   // a época mudou ou o filme fechou no meio da leitura. Sem filtro no catch: a exceção que ele deixasse passar sairia da thread e fecharia o app
             Log.Info($"[filme] [aviso] a leitura do filme parou na época {epoca}: {e.Message}");
             bool desistiu = false;
             lock (_gate) if (Vale(fonte)) { _fonteParou = true; desistiu = ++_vazias == MaxEpocasVazias; }
