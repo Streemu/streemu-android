@@ -4,6 +4,9 @@ frases curtas, sem causa técnica e sem nome de pessoa (o arquivo vai para o rep
 PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última versão); quem lança renomeia a seção para a versão.
 -->
 
+## 0.1.41 — 2026-12-27
+- **Cinema com o seu celular passando o filme:** quem perde a conexão volta no ponto certo, sem fazer o filme recarregar para os outros (menos em arquivos muito pesados).
+
 ## 0.1.40 — 2026-12-27
 - **Reaja na live:** toque em **Reagir** para mandar um emoji ou uma mensagem. Aparece sobre o vídeo de todos que estão assistindo e para quem transmite.
 - Transmitindo do celular, leia e responda pela notificação ou em **Mensagens da live**, no Início. No Android 15 ou mais novo, use **Mensagens da live**: o sistema pode esconder o texto da notificação. Dá para silenciar alguém ou desligar as mensagens.

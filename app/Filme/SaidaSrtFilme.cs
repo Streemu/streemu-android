@@ -9,7 +9,7 @@ namespace Streemu.Proto.Filme;
 /// <summary>
 /// O SRT de UM espectador do filme pela transmissão (spec 028, 5.2): o que o <c>LacoSaida</c> do <c>EnvioStream</c> do Windows faz com um ffmpeg, aqui com o libsrt (<see cref="Srt"/>), como o
 /// <c>LacoDeEnvio</c> da live. Um listener numa porta livre (o relay da ligação dele aponta para ela) que dura a ligação inteira: o player dele abre o SRT ao receber o
-/// <c>filme_stream_epoca</c> (e de novo se reabrir), cada conexão nova troca a antiga e liga a <see cref="SaidaFilme"/> ao <see cref="EnvioFilmeCopia"/> (que começa pelo último GOP guardado).
+/// <c>filme_stream_epoca</c> (e de novo se reabrir), cada conexão nova troca a antiga e liga a <see cref="SaidaFilme"/> ao <see cref="EnvioFilmeCopia"/> (que começa pelo último quadro-chave antes da posição).
 /// </summary>
 sealed class SaidaSrtFilme : IDisposable
 {
@@ -99,10 +99,13 @@ sealed class SaidaSrtFilme : IDisposable
         if (_u == Srt.Erro) return;   // sem conexão o Aceitar já esperou 250 ms
         if (_precisaConectar && _envio.Epoca > 0) { _envio.Conectar(_saida); _precisaConectar = false; }
         if (_precisaConectar || _saida.EpocaConectada != _envio.Epoca) { Thread.Sleep(20); return; }   // época velha: espera a conexão do player para a nova
-        if (_saida.Proximo(250) is { } bloco && !Despachar(_u, bloco)) _saida.PerderAteChave();
+        if (_saida.Proximo(250) is not { } bloco) return;
+        if (!Despachar(_u, bloco)) { _saida.PerderAteChave(); return; }
+        int espera = _envio.EsperaDepoisDe(_saida, bloco.Length);   // o trecho guardado sai no ritmo do upload, não de uma vez
+        if (espera > 0) _saida.Esperar(espera);
     }
 
-    /// <summary>A cada 200 ms (ou a cada volta sem conexão): fecha a conexão que caiu e aceita uma nova, que entra no lugar da velha e recomeça no último GOP da época.</summary>
+    /// <summary>A cada 200 ms (ou a cada volta sem conexão): fecha a conexão que caiu e aceita uma nova, que entra no lugar da velha e recomeça no quadro-chave antes da posição.</summary>
     void Sondar()
     {
         long agora = Environment.TickCount64;

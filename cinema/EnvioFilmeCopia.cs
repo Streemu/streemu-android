@@ -12,7 +12,7 @@ namespace Streemu.Filme;
 /// <see cref="AdiantadoS"/> à frente da posição da Sessão e segura a fonte aí; quem assiste guarda o que chega e segue o relógio comum.
 /// </para>
 /// Quando uma época abre e quando NÃO abre (o freio contra laços de reabertura) é a <see cref="RegraDeEpoca"/>, a mesma do Windows, pura e testada em <c>testes/FilmeEpoca</c>.
-/// Quem chega no meio da época começa do último quadro-chave guardado (<see cref="MaxGopBytes"/>). Quem manda no tempo é a Sessão: este objeto só a segue (<see cref="Seguir"/>).
+/// Quem chega no meio da época começa do último quadro-chave antes da posição (<see cref="TrechoDaEpoca"/>), no ritmo da <see cref="RitmoDaVolta"/>. Quem manda no tempo é a Sessão: este objeto só a segue (<see cref="Seguir"/>).
 /// Uso: <c>var e = new EnvioFilmeCopia(info, () =&gt; new MinhaFonte()); var s = e.Adicionar(id, nome); e.Seguir(sessao.Posicao, sessao.Tocando);</c>
 /// </summary>
 public sealed class EnvioFilmeCopia : IDisposable
@@ -23,8 +23,6 @@ public sealed class EnvioFilmeCopia : IDisposable
     public const double AtrasS = RegraDeEpoca.AtrasS;
     /// <summary>Latência do SRT: cada época paga essa latência para voltar a tocar (o mesmo valor do Windows, spec 011).</summary>
     public const int LatenciaMs = 150;
-    /// <summary>Teto do trecho guardado para quem conecta depois do início da época; acima disso quem entra começa no próximo quadro-chave.</summary>
-    public const int MaxGopBytes = 2_500_000;
     const double RajadaS = 1.0;
     /// <summary>
     /// Épocas seguidas em que a fonte abriu e não entregou nenhum bloco. Chegando a isso, o envio para de reabrir (cada reabertura derruba o SRT de quem assiste) e avisa por <see cref="Falhou"/>.
@@ -37,11 +35,9 @@ public sealed class EnvioFilmeCopia : IDisposable
     readonly object _gate = new(), _dist = new();   // a ordem das travas é sempre _gate e depois _dist
     readonly Dictionary<string, SaidaFilme> _saidas = new();
     readonly List<SaidaFilme> _ativas = new();      // sob _dist: as saídas com o SRT conectado nesta época
-    // cache da época (sob _dist): os blocos desde o último quadro-chave do vídeo e até onde ela já mandou (s do filme)
-    readonly List<byte[]> _gop = new();
-    int _gopBytes;
-    bool _gopValido;
-    double _gopPts = double.NaN, _ptsMax = double.NaN, _ptsChave = double.NaN;
+    // cache da época (sob _dist): os blocos desde o último quadro-chave antes da posição e até onde ela já mandou (s do filme)
+    readonly TrechoDaEpoca _trecho = new();
+    double _ptsMax = double.NaN, _ptsChave = double.NaN;
     volatile IFonteTs? _fonte;   // a fonte da época em curso; nula = parada (sem espectador, ou época nova a caminho). A thread de cada fonte só vale enquanto ela é a atual
     double _pos, _epocaInicio, _maiorPos;
     bool _tocando, _fimDoArquivo, _fonteParou;
@@ -118,19 +114,17 @@ public sealed class EnvioFilmeCopia : IDisposable
         s.Fechar();
     }
 
-    /// <summary>O SRT do espectador conectou nesta época: ele começa pelo último GOP guardado (ou pelo próximo quadro-chave, se não há) e segue ao vivo.</summary>
+    /// <summary>O SRT do espectador conectou nesta época: ele começa pelo último quadro-chave antes da posição (ou pelo próximo, se nada foi guardado) e segue ao vivo.</summary>
     public void Conectar(SaidaFilme s)
     {
+        double pos = Posicao;   // antes do _dist: pega o _gate
         lock (_dist)
         {
+            var (blocos, inicio, urgentes) = _trecho.Desde(pos);
             s.EpocaConectada = _epoca;
-            s.Inicio = double.NaN;
-            s.Zerar(esperarChave: !_gopValido);
-            if (_gopValido)
-            {
-                for (int i = 0; i < _gop.Count; i++) s.Enfileirar(_gop[i], chave: i == 0);
-                s.Inicio = _gopPts;
-            }
+            s.Inicio = inicio;
+            s.Comecar(blocos, urgentes);
+            Log.Info($"[filme] {s.Apelido} entrou no envio (época {_epoca}): começa em {(double.IsNaN(inicio) ? "um quadro-chave que ainda vem" : $"{inicio:0.#} s")}, Sessão em {pos:0.#} s, {s.BytesNaFila / 1e6:0.0} MB guardados.");
             s.Ativa = true;
             if (!_ativas.Contains(s)) _ativas.Add(s);
         }
@@ -139,7 +133,23 @@ public sealed class EnvioFilmeCopia : IDisposable
     /// <summary>O SRT do espectador caiu (ele reabriu o player, ou a época mudou): para de receber até o próximo <see cref="Conectar"/>.</summary>
     public void Desconectar(SaidaFilme s)
     {
-        lock (_dist) { s.Ativa = false; _ativas.Remove(s); s.Inicio = double.NaN; }
+        lock (_dist) { s.Ativa = false; _ativas.Remove(s); s.Inicio = double.NaN; s.Esvaziar(); }
+    }
+
+    /// <summary>Saiu um bloco para este espectador: quanto a thread do SRT dele espera (ms) antes do próximo. 0 quando ele já está em dia: daí em diante o ritmo é o da fonte.</summary>
+    public int EsperaDepoisDe(SaidaFilme s, int bytes)
+    {
+        if (s.Volta is not { } volta) return 0;
+        int n = Espectadores, naUrgencia = 0;
+        double fluxo;
+        bool alcancando;
+        lock (_dist)
+        {
+            foreach (var x in _ativas) if (x.Volta is { NaUrgencia: true }) naUrgencia++;
+            fluxo = Math.Max(_info.Mbps, _trecho.Mbps);   // a fonte lê em s de filme: numa cena pesada, a média do arquivo deixaria a fila crescer
+            alcancando = _alcancouEm == 0;
+        }
+        return volta.Mandou(bytes, s.DesdeQueComecouS, RitmoDaVolta.Urgente(UploadMbps, fluxo, n, naUrgencia, alcancando), RitmoDaVolta.DoTrecho(UploadMbps, fluxo, n, alcancando));
     }
 
     // ------------------------------------------------------------------ seguir a Sessão
@@ -303,9 +313,9 @@ public sealed class EnvioFilmeCopia : IDisposable
         _pedidos.Clear(); _pedidoAvisado = false;   // os pedidos de recarga de antes não valem mais
         lock (_dist)
         {
-            _gop.Clear(); _gopBytes = 0; _gopValido = false; _gopPts = double.NaN;
+            _trecho.Zerar();
             _ptsMax = _ptsChave = double.NaN;
-            foreach (var s in _ativas) { s.Ativa = false; s.Inicio = double.NaN; }
+            foreach (var s in _ativas) { s.Ativa = false; s.Inicio = double.NaN; s.Esvaziar(); }
             _ativas.Clear();   // o SRT de cada um reabre na época nova e chama Conectar de novo
         }
     }
@@ -414,35 +424,32 @@ public sealed class EnvioFilmeCopia : IDisposable
     /// <summary>Guarda o bloco no cache da época e põe na fila de cada espectador conectado. Falso se a época mudou no meio (quem chamou para de ler). <paramref name="ptsMax"/>: até onde ela já mandou.</summary>
     bool Publicar(BlocoTs b, IFonteTs fonte, out double ptsMax)
     {
+        double pos = Posicao;   // antes do _dist: pega o _gate
         lock (_dist)
         {
             ptsMax = _ptsMax;
             if (!Vale(fonte)) return false;
-            Guardar(b);
+            Guardar(b, pos);
             foreach (var s in _ativas) s.Enfileirar(b.Dados, b.Chave);
             ptsMax = _ptsMax;
             return true;
         }
     }
 
-    /// <summary>Sob <c>_dist</c>: o trecho desde o último quadro-chave do vídeo e até onde a época já mandou.</summary>
-    void Guardar(BlocoTs b)
+    /// <summary>Sob <c>_dist</c>: o trecho para quem conectar e até onde a época já mandou.</summary>
+    void Guardar(BlocoTs b, double pos)
     {
         if (b.Video)
         {
             if (double.IsNaN(_ptsMax) || b.PtsS > _ptsMax) { _ptsMax = b.PtsS; _avancou.Restart(); }
             if (b.Chave) NovoGop(b.PtsS);
         }
-        if (!_gopValido) return;
-        _gop.Add(b.Dados); _gopBytes += b.Dados.Length;
-        if (_gopBytes <= MaxGopBytes) return;
-        _gop.Clear(); _gopBytes = 0; _gopValido = false;   // GOP grande demais para guardar: quem entra agora começa no próximo
+        _trecho.Guardar(b, pos);
     }
 
     void NovoGop(double pts)
     {
-        _gop.Clear(); _gopBytes = 0; _gopValido = true;
-        _ptsChave = _gopPts = pts;
+        _ptsChave = pts;
         foreach (var s in _ativas) if (double.IsNaN(s.Inicio)) s.Inicio = pts;   // quem conectou sem o trecho guardado começa a ter o que procurar daqui
     }
 

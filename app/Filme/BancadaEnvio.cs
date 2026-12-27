@@ -101,8 +101,11 @@ sealed class EspectadorLocal : IDisposable
             int epoca = 0;
             while (!_fim && u != Srt.Erro)
             {
-                if (_envio.Epoca != epoca && _envio.Epoca > 0) { epoca = _envio.Epoca; _envio.Conectar(Saida); }   // a cada época, como o SaidaSrtFilme: recomeça no último GOP
-                if (Saida.Proximo(250) is { } bloco && !Despachar(u, bloco)) Saida.PerderAteChave();
+                if (_envio.Epoca != epoca && _envio.Epoca > 0) { epoca = _envio.Epoca; _envio.Conectar(Saida); }   // a cada época, como o SaidaSrtFilme: recomeça no quadro-chave antes da posição
+                if (Saida.Proximo(250) is not { } bloco) continue;
+                if (!Despachar(u, bloco)) { Saida.PerderAteChave(); continue; }
+                int espera = _envio.EsperaDepoisDe(Saida, bloco.Length);   // o mesmo ritmo do app, senão a bancada mede outra coisa
+                if (espera > 0) Saida.Esperar(espera);
             }
         }
         catch (Exception e) { Logcat.Warn("Streemu", "BANCADA envio " + Saida.Apelido + ": " + e.Message); }
