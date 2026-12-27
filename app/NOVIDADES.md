@@ -5,6 +5,7 @@ PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última v
 -->
 
 ## Não lançado
+- **Mumu da pipoca com traço novo:** a mesma pose e a mesma pipoca, com contorno mais nítido e um sorriso maior. Ela aparece no Cinema e enquanto o vídeo abre.
 - **Mumu de roupa nova na entrada:** a Mumu com o controle foi redesenhada, de moletom, saia e tênis de gatinho.
 - **Mumu dormindo mais caprichada:** o mesmo desenho, com contorno mais nítido. No tema escuro, as pontas do cabelo ficaram violeta.
 

@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.38",
-  "versionCode": 39,
-  "notas": "- Atualiza a Mumu dormindo com o traço e as cores do character sheet\n- Troca a Mumu da tela de entrada pela versão do character sheet\n- Nunca apaga pasta passada por -Fontes e refaz o cache do CMake quando a fonte muda\n- Adiciona a acao capacidade ao sandbox para ver o que o aparelho diz tocar pela transmissao\n- Compila a libsrt x86_64 para o emulador do sandbox e a embute so no Debug do pacote DEV\n- Protege a conta real do aparelho no sandbox de DEV do Android\n- Adiciona o sandbox de DEV do Android para testar sem ninguem",
+  "versao": "0.1.39",
+  "versionCode": 40,
+  "notas": "- Atualiza a Mumu da pipoca com o traço e as cores do character sheet",
   "obrigatoria": false,
-  "privado": "fd210c560644d2cdf816d78ac50f31a4815e067d"
+  "privado": "10a530044561d53779291040c2b474d266401b9a"
 }
