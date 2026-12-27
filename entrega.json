@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.37",
-  "versionCode": 38,
-  "notas": "- Corrige a leitura da taxa de quadros na sonda do filme",
+  "versao": "0.1.38",
+  "versionCode": 39,
+  "notas": "- Atualiza a Mumu dormindo com o traço e as cores do character sheet\n- Troca a Mumu da tela de entrada pela versão do character sheet\n- Nunca apaga pasta passada por -Fontes e refaz o cache do CMake quando a fonte muda\n- Adiciona a acao capacidade ao sandbox para ver o que o aparelho diz tocar pela transmissao\n- Compila a libsrt x86_64 para o emulador do sandbox e a embute so no Debug do pacote DEV\n- Protege a conta real do aparelho no sandbox de DEV do Android\n- Adiciona o sandbox de DEV do Android para testar sem ninguem",
   "obrigatoria": false,
-  "privado": "5808b7241ed13bec5807b8912f6a253f9d5f8167"
+  "privado": "fd210c560644d2cdf816d78ac50f31a4815e067d"
 }

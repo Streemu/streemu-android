@@ -4,6 +4,10 @@ frases curtas, sem causa técnica e sem nome de pessoa (o arquivo vai para o rep
 PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última versão); quem lança renomeia a seção para a versão.
 -->
 
+## Não lançado
+- **Mumu de roupa nova na entrada:** a Mumu com o controle foi redesenhada, de moletom, saia e tênis de gatinho.
+- **Mumu dormindo mais caprichada:** o mesmo desenho, com contorno mais nítido. No tema escuro, as pontas do cabelo ficaram violeta.
+
 ## 0.1.37 — 2026-12-21
 - Corrige o Cinema pela transmissão com o celular como anfitrião: em alguns vídeos o celular não respondia a quem pedia para assistir.
 
