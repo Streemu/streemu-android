@@ -8,7 +8,7 @@ namespace Streemu.Proto;
 /// </summary>
 public partial class MainActivity
 {
-    enum Subtela { Nenhuma, Transmitir, Novidades, Fichario }
+    enum Subtela { Nenhuma, Transmitir, Novidades, Fichario, Atelie }
 
     Subtela _subtela, _subtelaDaTela;
     VoltarDaSubtela? _voltar;
@@ -24,6 +24,7 @@ public partial class MainActivity
 
     void FecharSubtela()
     {
+        if (_subtela == Subtela.Atelie) { _subtela = Subtela.Fichario; MostrarAba(); RevelarGuardadas(); return; } // o Ateliê abre de dentro do fichário e volta para ele
         if (!EsquecerSubtela()) return;
         MostrarAba();
     }
@@ -32,7 +33,7 @@ public partial class MainActivity
     bool EsquecerSubtela()
     {
         if (_subtela == Subtela.Nenhuma) return false;
-        if (_subtela == Subtela.Fichario) AoFecharFichario();
+        if (_subtela is Subtela.Fichario or Subtela.Atelie) AoFecharFichario();
         _subtela = Subtela.Nenhuma;
         TirarVoltar();
         return true;

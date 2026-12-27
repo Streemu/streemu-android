@@ -21,6 +21,8 @@ static class CartaGrande
         CartaDoMotor? motor = null; CartaParada? parada = null;
         bool ampliada = false, fechada = false, comMotor = !FicharioDoApp.EmLive && CartaDoMotor.Disponivel();
         int ladoGrande = 0;
+        int acabamento = (propria ? FicharioDoApp.Meu : dono)?.AcabamentoDe(id) ?? 0; // o que a insígnia veste (spec 057); só o motor desenha
+        void MudarAcabamento(int grau) { acabamento = grau; motor?.Acabamento(grau); }
         void Normal() { motor?.Normal(); parada?.Normal(); }
         ImageView? ImagemDaParada() => (parada?.GetChildAt(0) as FrameLayout)?.GetChildAt(0) as ImageView;
         var dialogo = new Caixa(tela, () => { if (!ampliada) return false; Normal(); return true; });
@@ -33,9 +35,12 @@ static class CartaGrande
         raiz.AddView(palco, new FrameLayout.LayoutParams(Tema.Cheio, Tema.Cheio));
 
         bool deitado = tela.Resources!.Configuration!.Orientation == Android.Content.Res.Orientation.Landscape;
-        var painel = Painel(tela, id, catalogo, dono, propria, Fechar, escolher, alternarDestaque, definirMoldura, comFrase: !comMotor);
+        var painel = Painel(tela, id, catalogo, dono, propria, Fechar, escolher, alternarDestaque, definirMoldura, comFrase: !comMotor, MudarAcabamento);
+        // com fonte grande ou deitado o painel passa da altura da tela: rola em vez de cortar os botões
+        var rolagemDoPainel = new ScrollView(tela) { VerticalScrollBarEnabled = false };
+        rolagemDoPainel.AddView(painel);
         int larguraDoPainel = deitado ? Tema.Dp(tela, 300) : Math.Min(Tema.Dp(tela, 440), tela.Resources.DisplayMetrics!.WidthPixels);
-        raiz.AddView(painel, new FrameLayout.LayoutParams(larguraDoPainel, Tema.Ajusta, deitado ? GravityFlags.CenterVertical | GravityFlags.Right : GravityFlags.Bottom | GravityFlags.CenterHorizontal));
+        raiz.AddView(rolagemDoPainel, new FrameLayout.LayoutParams(larguraDoPainel, Tema.Ajusta, deitado ? GravityFlags.CenterVertical | GravityFlags.Right : GravityFlags.Bottom | GravityFlags.CenterHorizontal));
 
         var fechar = Tema.Icone(tela, Resource.Drawable.ic_fechar, Tema.CorTexto);
         fechar.SetScaleType(ImageView.ScaleType.CenterInside);
@@ -53,7 +58,7 @@ static class CartaGrande
         {
             ampliada = com;
             normal.Visibility = com ? ViewStates.Visible : ViewStates.Gone;
-            painel.Visibility = com ? ViewStates.Invisible : ViewStates.Visible;
+            rolagemDoPainel.Visibility = com ? ViewStates.Invisible : ViewStates.Visible;
         }
 
         dialogo.SetContentView(raiz);
@@ -67,7 +72,7 @@ static class CartaGrande
         raiz.Post(() =>   // só agora o tamanho de verdade (barras do sistema, tela dividida) é conhecido
         {
             if (fechada) return;
-            int rodape = deitado ? 0 : painel.Height, util = palco.Width - (deitado ? painel.Width : 0), alto = palco.Height - rodape;
+            int rodape = deitado ? 0 : rolagemDoPainel.Height, util = palco.Width - (deitado ? rolagemDoPainel.Width : 0), alto = palco.Height - rodape;
             if (deitado) palco.LayoutParameters = new FrameLayout.LayoutParams(util, Tema.Cheio);
             // a folga em volta deixa a insígnia inclinada, as orelhas e a Mumu que sai da moldura aparecerem sem corte
             int lado = Math.Clamp(Math.Min((int)(util * 0.78f), (int)(alto * 0.82f * 5 / 7)), Tema.Dp(tela, 120), Tema.Dp(tela, 380));
@@ -104,7 +109,7 @@ static class CartaGrande
             if (fechada || tela.IsDestroyed || parada == null) return;
             void ArteEmAlta() { if (!fechada && parada != null) FicharioDoApp.MostrarGrande((ImageView)((FrameLayout)parada.GetChildAt(0)!).GetChildAt(0)!, id, dono, lado, conta: contaDoAmigo); }
             if (pacote == null || FicharioDoApp.EmLive) { ArteEmAlta(); return; }
-            motor = new CartaDoMotor(tela, pacote, lado, rodape) { PedeFechar = Fechar, Zoom = AoZoom };
+            motor = new CartaDoMotor(tela, pacote, lado, rodape, acabamento) { PedeFechar = Fechar, Zoom = AoZoom };
             motor.Falhou = () => { Parar(); ArteEmAlta(); };
             // fora da tela (e não só invisível): assim o sensor da arte parada também desliga
             motor.Pronta = () => { parada.Normal(); parada.Animate()!.Alpha(0).SetDuration(140)!.WithEndAction(new Java.Lang.Runnable(() => { if (motor != null) { palco.RemoveView(parada); FicharioDoApp.SoltarGrande(ImagemDaParada()); } }))!.Start(); };
@@ -129,7 +134,7 @@ static class CartaGrande
     }
 
     /// <summary>O que fica embaixo da insígnia: o nome, a raridade com o nível e, na própria conta, a moldura e os botões.</summary>
-    static LinearLayout Painel(Activity tela, string id, InsigniaDoCatalogo? catalogo, FicharioDaConta dono, bool propria, Action fechar, Action<string?> escolher, Action<string>? alternarDestaque, Func<string, int?, Task<string?>>? definirMoldura, bool comFrase)
+    static LinearLayout Painel(Activity tela, string id, InsigniaDoCatalogo? catalogo, FicharioDaConta dono, bool propria, Action fechar, Action<string?> escolher, Action<string>? alternarDestaque, Func<string, int?, Task<string?>>? definirMoldura, bool comFrase, Action<int> mudarAcabamento)
     {
         var painel = Tema.Coluna(tela);
         painel.SetGravity(GravityFlags.CenterHorizontal);
@@ -155,6 +160,8 @@ static class CartaGrande
         }
         if (!propria) return painel;
 
+        if (FicharioDoApp.Meu?.Atelie?.Cartas.ContainsKey(id) == true)
+            painel.AddView(BotaoDeAcabamento(tela, id, mudarAcabamento), CaixaDoApp.MargemDeCima(tela, 12));
         if (definirMoldura != null && nivel > 0)
             painel.AddView(LinhaDaMoldura(tela, id, nivel, dono.Molduras.TryGetValue(id, out var escolhida) ? escolhida : nivel, definirMoldura), CaixaDoApp.MargemDeCima(tela, 12));
         bool emUso = dono.EmUso == id;
@@ -171,6 +178,66 @@ static class CartaGrande
         botoes.Add(usar);
         painel.AddView(CaixaDoApp.LinhaDeBotoes(tela, botoes), CaixaDoApp.MargemDeCima(tela, 14));
         return painel;
+    }
+
+    /// <summary>"Acabamento: Especial": abre a folha com os acabamentos liberados e o "Reforçar" (spec 057, 3).</summary>
+    static View BotaoDeAcabamento(Activity tela, string id, Action<int> mudar)
+    {
+        var botao = Tema.Botao(tela, "", principal: false);
+        CartaNoAtelie? Carta() => FicharioDoApp.Meu?.Atelie is { } a && a.Cartas.TryGetValue(id, out var c) ? c : null;
+        void Atualizar()
+        {
+            botao.Text = "Acabamento: " + CartaNoAtelie.Acabamentos[Carta()?.EmUso ?? 0];
+            botao.Enabled = !FicharioDoApp.AtelieOcupado;
+            botao.Alpha = botao.Enabled ? 1f : 0.5f;
+        }
+        async void Pedir(Func<Task<string?>> pedido, string? deuCerto)
+        {
+            try
+            {
+                if (FicharioDoApp.AtelieOcupado) return;
+                int antes = Carta()?.Liberado ?? 0;
+                var tarefa = pedido();
+                Atualizar();
+                var erro = await tarefa;
+                Atualizar();
+                if (Carta() is { } c) mudar(c.EmUso); // também depois de um erro: a carta pode ter avançado em outro aparelho
+                if (erro == null && Carta() is { } novo && novo.Liberado > antes) deuCerto = CartaNoAtelie.Acabamentos[novo.Liberado] + " liberado!";
+                var aviso = erro ?? deuCerto;
+                if (!string.IsNullOrEmpty(aviso)) Toast.MakeText(tela, aviso, ToastLength.Short)?.Show();
+            }
+            catch (Exception e) { Streemu.Util.Log.Info("[atelie] acabamento: " + e.GetType().Name); Atualizar(); }
+        }
+        botao.Click += (_, _) =>
+        {
+            if (FicharioDoApp.AtelieOcupado || FicharioDoApp.Meu?.Atelie is not { } atelie || Carta() is not { } c) return;
+            var acoes = new List<AcaoDaFolha>();
+            for (int i = 0; i <= c.Liberado; i++)
+            {
+                int grau = i;
+                acoes.Add(new(Resource.Drawable.ic_destaque, CartaNoAtelie.Acabamentos[grau], () => { if (grau != c.EmUso) Pedir(() => FicharioDoApp.EscolherAcabamentoAsync(id, grau), null); }, Marcada: grau == c.EmUso));
+            }
+            if (c is { Reforco: { } preco, Proximo: { } proximo })
+            {
+                int saldo = atelie.Retalhos, passos = Math.Max(1, proximo - c.Passo);
+                string nome = CartaNoAtelie.Acabamentos[Math.Min(c.Liberado + 1, 3)];
+                string rotulo = "Reforçar · " + AtelieDaConta.FraseDosRetalhos(preco) + (saldo < preco ? $" (faltam {preco - saldo})" : "");
+                acoes.Add(new(Resource.Drawable.ic_mais, rotulo, () =>
+                {
+                    if (saldo < preco) { Toast.MakeText(tela, $"Faltam {AtelieDaConta.FraseDosRetalhos(preco - saldo)}. Suba de nível ou ganhe uma insígnia repetida.", ToastLength.Long)?.Show(); return; }
+                    CaixaDoApp.Confirmar(tela, "Reforçar esta insígnia?",
+                        $"Custa {AtelieDaConta.FraseDosRetalhos(preco)}. Você tem {saldo}. " + (passos == 1 ? $"Libera o {nome}." : $"Depois disto, faltam {passos - 1} para o {nome}."),
+                        "Reforçar", () => Pedir(() => FicharioDoApp.ReforcarAsync(id, c.Passo), "Reforçada."));
+                }));
+            }
+            FolhaDeAcoes.Mostrar(tela, "Acabamento · " + AtelieDaConta.FraseDosRetalhos(atelie.Retalhos), acoes);
+        };
+        // um pedido do Ateliê feito antes de abrir a carta ainda pode estar no ar: quando ele acaba, o botão volta a valer
+        void AoMudar() => botao.Post(Atualizar);
+        botao.ViewAttachedToWindow += (_, _) => { Sessao.Mudou += AoMudar; Atualizar(); };
+        botao.ViewDetachedFromWindow += (_, _) => Sessao.Mudou -= AoMudar;
+        Atualizar();
+        return botao;
     }
 
     /// <summary>A largura da carta na revelação, em px.</summary>

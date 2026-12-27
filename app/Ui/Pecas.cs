@@ -220,7 +220,7 @@ static partial class Telas
         textos.SetPadding(Tema.Dp(c, 14), 0, 0, 0);
         var n = Tema.Texto(c, nick, 16, negrito: true);
         n.SetMaxLines(1); n.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
-        if (abrirInsignia != null) NomeColorido.Aplicar(n, visual?.Cor);
+        if (abrirInsignia != null) NomeEnfeitado.Aplicar(n, visual?.Cor, visual?.Estilo);
         if (abrirInsignia != null && visual?.Insignia is { } ins)
         {
             var rosto = RostoDaInsignia.Tocavel(c, ins, visual.NivelDaMoldura, conta, 30, $"Ver insígnia de {nick}", abrirInsignia);

@@ -44,7 +44,8 @@ public partial class MainActivity
     /// </summary>
     void AoTerInsigniasNovas(IReadOnlyList<string> novas) => RunOnUiThread(() =>
     {
-        if (_revelando || IsFinishing || IsDestroyed || _subtela != Subtela.Fichario || _ficharioDe != null || FicharioDoApp.Meu is not { } dono) return;
+        if (_revelando || IsFinishing || IsDestroyed || _subtela is not (Subtela.Fichario or Subtela.Atelie) || _ficharioDe != null || FicharioDoApp.Meu is not { } dono) return;
+        if (_subtela == Subtela.Atelie) { _novasGuardadas = novas; return; }   // a revelação espera a volta ao fichário (FecharSubtela)
         if (!_visivel || !Sessao.TelaVisivel) { _novasGuardadas = novas; return; }   // só com a Activity em primeiro plano: senão a carta seria "vista" sem ninguém ver
         _novasGuardadas = null;
         _revelando = true;

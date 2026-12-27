@@ -92,11 +92,20 @@ static class FicharioDoApp
     static string? BaseDaArte() => null;
 #endif
 
+    static int _noAtelie, _versaoDoAtelie;
+    static string? _lidoDe; // a conta cujo fichário já veio do servidor nesta execução (o do disco pode não ter o que foi escolhido no PC)
+    static DateTime _lidoEm = DateTime.MinValue;
+    static readonly TimeSpan VidaDoVisual = TimeSpan.FromSeconds(30); // mais velho que isto, relê antes de gravar por cima
+
+    /// <summary>Um pedido do Ateliê está no ar: os botões ficam apagados e um segundo toque não sai.</summary>
+    public static bool AtelieOcupado => _noAtelie == 1;
+
     /// <summary>Esquece o que é da conta (sair da conta): o fichário não pode aparecer para a próxima pessoa que entrar neste celular.</summary>
     public static void Limpar()
     {
         lock (_travaMeu) { _meu = null; _donoDoMeu = null; }
         Amigo = null; AmigoId = null; AmigoFalhou = false; AmigoIndisponivel = false; _ultimaDaConta = DateTime.MinValue; _falhouEm = DateTime.MinValue; _vistas.Clear(); RevelarAoChegar = false;
+        _lidoDe = null; _enfeitesEnviados.Clear();
         GuardarVistas();
         try { if (_arquivoMeu.Length > 0) File.Delete(_arquivoMeu); } catch (Exception) { }
     }
@@ -118,19 +127,23 @@ static class FicharioDoApp
             {
                 var contaDoPedido = Sessao.Conta.ContaId; // a conta pode trocar durante o pedido: a resposta de uma não vale para outra
                 var catalogo = await _arte.AtualizarCatalogoAsync();
+                int versao = Volatile.Read(ref _versaoDoAtelie);
                 var novo = await Sessao.Conta.FicharioAsync(null, catalogo?.Ids);
                 _ultimaDaConta = DateTime.UtcNow;
                 if (novo == null) _falhouEm = DateTime.UtcNow;
                 else if (contaDoPedido == null || contaDoPedido != Sessao.Conta.ContaId) { /* trocou de conta no meio: descarta */ }
                 else
                 {
-                    var antes = Meu?.ParaJson().ToJsonString() + "|" + string.Join(",", Meu?.Novas ?? Array.Empty<string>());
+                    var antes = Retrato(Meu);
+                    // uma escolha feita enquanto a consulta viajava vale mais que a resposta, que é de antes dela
+                    if (versao != Volatile.Read(ref _versaoDoAtelie) && Meu is { } agora) novo = novo with { Atelie = agora.Atelie, Visual = agora.Visual };
                     _falhouEm = DateTime.MinValue;
                     _bilheteDe = DateTime.UtcNow;
                     // a vista que o servidor ainda não soube (rede caiu no meio) não volta a ser nova
                     if (!_vistas.IsEmpty) novo = novo with { Novas = novo.Novas.Where(n => !_vistas.ContainsKey(n)).ToList() };
                     lock (_travaMeu) { _meu = novo; _donoDoMeu = contaDoPedido; }
-                    var depois = novo.ParaJson().ToJsonString() + "|" + string.Join(",", novo.Novas);
+                    _lidoDe = contaDoPedido; _lidoEm = DateTime.UtcNow;
+                    var depois = Retrato(novo);
                     // só avisa se algo novo chegou (ou se a tela pediu para redesenhar com bilhetes novos e a consulta deu certo)
                     if (antes != depois) { mudou = true; Guardar(); }
                     else if (redesenhar) mudou = true;
@@ -147,6 +160,92 @@ static class FicharioDoApp
                 if (novas is { Count: > 0 }) AoTerNovas?.Invoke(novas);
             }
         });
+    }
+
+    /// <summary>O que a tela mostra do fichário, para só redesenhar quando algo muda (o Ateliê não vai ao disco, então não está no JSON).</summary>
+    static string Retrato(FicharioDaConta? f) => f == null ? "" : f.ParaJson().ToJsonString() + "|" + string.Join(",", f.Novas) + "|" + f.Atelie?.Assinatura();
+
+    /// <summary>Lê o fichário da própria conta agora, esperando a resposta. Falso = não veio (ou a conta trocou no meio).</summary>
+    static async Task<bool> RelerAsync()
+    {
+        try
+        {
+            var dono = Sessao.Conta.ContaId;
+            var novo = await Sessao.Conta.FicharioAsync(null, _arte?.Catalogo?.Ids);
+            if (novo == null || dono == null || dono != Sessao.Conta.ContaId) return false;
+            if (!_vistas.IsEmpty) novo = novo with { Novas = novo.Novas.Where(n => !_vistas.ContainsKey(n)).ToList() };
+            Interlocked.Increment(ref _versaoDoAtelie);
+            lock (_travaMeu) { _meu = novo; _donoDoMeu = dono; }
+            _lidoDe = dono; _lidoEm = DateTime.UtcNow;
+            Guardar();
+            return true;
+        }
+        catch (Exception e) { LogApp.Info("[insignias] reler: " + e.GetType().Name); return false; }
+    }
+
+    // ------------------------------------------------------------------ o Ateliê (spec 057)
+
+    /// <summary>
+    /// Um pedido do Ateliê de cada vez. Devolve nulo se deu certo, vazio se não há o que dizer (já havia um pedido no ar, ou a conta trocou) ou a frase de erro.
+    /// Recusado ou sem resposta, relê o fichário: a carta pode já ter avançado e o servidor pode já ter cobrado. O pedido nunca se repete sozinho.
+    /// </summary>
+    static async Task<string?> NoAtelieAsync(Func<Task<ResultadoAtelie>> pedido)
+    {
+        if (Interlocked.Exchange(ref _noAtelie, 1) == 1) return "";
+        try
+        {
+            Sessao.Avisar(); // apaga os botões
+            var dono = Sessao.Conta.ContaId;
+            var r = await pedido();
+            if (dono != Sessao.Conta.ContaId) return "";
+            if (r.Ok) { Interlocked.Increment(ref _versaoDoAtelie); Alterar(m => m with { Atelie = r.Atelie }); return null; }
+            if (r.Reler) await RelerAsync();
+            return r.Texto ?? "Não deu certo. Tente de novo.";
+        }
+        finally { Interlocked.Exchange(ref _noAtelie, 0); Sessao.Avisar(); }
+    }
+
+    public static Task<string?> CosturarAsync(string item) => NoAtelieAsync(() => Sessao.Conta.CosturarEnfeiteAsync(item));
+    public static Task<string?> ReforcarAsync(string id, int passo) => NoAtelieAsync(() => Sessao.Conta.ReforcarAsync(id, passo));
+    public static Task<string?> EscolherAcabamentoAsync(string id, int valor) => NoAtelieAsync(() => Sessao.Conta.EscolherAcabamentoAsync(id, valor));
+    public static Task<string?> EnfeitarNomeAsync(string lugar, string valor) =>
+        NoAtelieAsync(() => Sessao.Conta.EnfeitarNomeAsync(EstiloDoNome.Com(Meu?.Atelie?.Nome, lugar, valor)));
+
+    /// <summary>Põe no fichário a capa, o bolso ou o pingente. Devolve como <see cref="NoAtelieAsync"/>.</summary>
+    public static async Task<string?> VestirAsync(string lugar, string valor)
+    {
+        if (Interlocked.Exchange(ref _noAtelie, 1) == 1) return "";
+        try
+        {
+            Sessao.Avisar();
+            string? v = EnfeitesConhecidos.EhPadrao(lugar, valor) ? null : valor;
+            // o tipo, a cor e o nome vão em todo pedido: com uma leitura velha, relê antes para não desfazer o que mudou no PC
+            var dono = Sessao.Conta.ContaId;
+            if ((_lidoDe == null || _lidoDe != dono || DateTime.UtcNow - _lidoEm > VidaDoVisual) && !await RelerAsync())
+                return dono != Sessao.Conta.ContaId ? "" : "Não deu para conferir o seu fichário. Confira a internet e tente de novo.";
+            var atual = Meu?.Visual;
+            return lugar == "capa" ? await GravarVisualAsync(v, atual?.Cor, atual?.Nome) : await GravarVisualAsync(atual?.Tipo, atual?.Cor, atual?.Nome, new Dictionary<string, string?> { [lugar] = v });
+        }
+        finally { Interlocked.Exchange(ref _noAtelie, 0); Sessao.Avisar(); }
+    }
+
+    static readonly HashSet<string> _enfeitesEnviados = new(StringComparer.Ordinal); // só a thread da tela mexe
+
+    /// <summary>A pessoa viu estes enfeites novos: avisa o servidor, sem esperar e sem aviso de erro (se falhar, a próxima abertura tenta de novo).</summary>
+    public static async void MarcarEnfeitesVistos(IReadOnlyList<string> ids)
+    {
+        try
+        {
+            if (ServicoTransmissao.AoVivo) return;
+            var novos = ids.Where(_enfeitesEnviados.Add).Take(ContaLeve.EnfeitesVistosPorPedido).ToList();
+            if (novos.Count == 0) return;
+            var dono = Sessao.Conta.ContaId;
+            var r = await Sessao.Conta.MarcarEnfeitesVistosAsync(novos);
+            if (!r.Ok) { foreach (var id in novos) _enfeitesEnviados.Remove(id); return; }
+            if (dono == Sessao.Conta.ContaId)
+                Alterar(m => m.Atelie is { } a ? m with { Atelie = a with { Novos = a.Novos.Where(n => !novos.Contains(n)).ToList() } } : m);
+        }
+        catch (Exception e) { LogApp.Info("[atelie] vistos: " + e.GetType().Name); }
     }
 
     // ------------------------------------------------------------------ revelação das insígnias novas e escolhas do fichário
@@ -243,13 +342,26 @@ static class FicharioDoApp
         return null;
     }
 
-    /// <summary>Grava o tipo, a cor e o nome do fichário. Devolve a frase de erro, ou nulo se deu certo.</summary>
+    /// <summary>Grava o tipo, a cor e o nome do fichário. Devolve a frase de erro, ou nulo se deu certo. Um pedido por vez, junto com os do Ateliê: dois ao mesmo tempo se desfariam.</summary>
     public static async Task<string?> DefinirVisualAsync(string? tipo, string? cor, string? nome)
     {
-        var (ok, texto, visual) = await Sessao.Conta.DefinirVisualDoFicharioAsync(tipo, cor, nome);
+        if (Interlocked.Exchange(ref _noAtelie, 1) == 1) return "Ainda salvando a escolha anterior. Tente de novo em instantes.";
+        try { return await GravarVisualAsync(tipo, cor, nome) is { } erro ? (erro.Length > 0 ? erro : "A conta mudou. Abra o fichário de novo.") : null; }
+        finally { Interlocked.Exchange(ref _noAtelie, 0); Sessao.Avisar(); }
+    }
+
+    /// <summary>
+    /// Grava o fichário. Os <paramref name="enfeites"/> (bolso, pingente, fonte) só vão quando são eles que mudam: os ausentes o servidor mantém, mesmo trocados no PC há um segundo.
+    /// Vazio = a conta trocou no meio, e a resposta não vale para a que entrou.
+    /// </summary>
+    static async Task<string?> GravarVisualAsync(string? tipo, string? cor, string? nome, IReadOnlyDictionary<string, string?>? enfeites = null)
+    {
+        var dono = Sessao.Conta.ContaId;
+        var (ok, texto, visual) = await Sessao.Conta.DefinirVisualDoFicharioAsync(tipo, cor, nome, enfeites);
+        if (dono != Sessao.Conta.ContaId) return "";
         if (!ok) return texto ?? "Não deu certo. Tente de novo.";
+        Interlocked.Increment(ref _versaoDoAtelie); _lidoEm = DateTime.UtcNow;
         Alterar(m => m with { Visual = visual }); Guardar(); // o que o servidor guardou (ele pode ter ajustado), não o que foi enviado
-        Sessao.Avisar();
         return null;
     }
 

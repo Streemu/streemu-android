@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.43",
-  "versionCode": 44,
-  "notas": "- Não fecha o app quando a leitura do filme falha depois da época mudar\n- Corrige o app fechando ao cancelar um envio no meio da leitura",
+  "versao": "0.1.44",
+  "versionCode": 45,
+  "notas": "- Corrige o que a revisão do Ateliê achou\n- Leva o Ateliê da Mumu às telas do app\n- Adiciona a rede do Ateliê e o nome enfeitado no vis\n- Sincroniza o motor das insígnias com os acabamentos",
   "obrigatoria": false,
-  "privado": "3421cfa8ca5b67ab5c7e846c9e444047ca1b28ce"
+  "privado": "6f048f7f1ca1bdb847478bd536e1597b7d41a04d"
 }

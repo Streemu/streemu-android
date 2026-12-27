@@ -24,6 +24,13 @@ public sealed record FicharioDaConta(
     public VisualDoFichario? Visual { get; init; }
     /// <summary>A cor do nome da própria conta (<c>cor</c> do <c>GET /conta/insignia</c>); nulo = padrão. O app só desenha as que conhece.</summary>
     public string? Cor { get; init; }
+    /// <summary>O Ateliê (spec 057), só na própria conta; nulo = sem Ateliê (a entrada some). Só vem da rede: não vai para o disco, para o saldo e a liberação nunca serem de ontem.</summary>
+    public AtelieDaConta? Atelie { get; init; }
+    /// <summary>O acabamento (1 a 3) que um amigo veste em cada insígnia (<c>acabamentos</c> do fichário dele).</summary>
+    public IReadOnlyDictionary<string, int> Acabamentos { get; init; } = new Dictionary<string, int>();
+
+    /// <summary>O acabamento (0 a 3) com que esta conta mostra a insígnia: o em uso no Ateliê (a própria) ou o que veio no fichário do amigo.</summary>
+    public int AcabamentoDe(string id) => Atelie != null ? (Atelie.Cartas.TryGetValue(id, out var c) ? c.EmUso : 0) : Acabamentos.GetValueOrDefault(id);
 
     /// <summary>
     /// Lê a resposta de <c>GET /conta/insignia</c> (a própria; as insígnias são os ids que têm bilhete, ou os <c>itens</c> que o catálogo conhece) ou de <c>GET /conta/&lt;id&gt;/fichario</c> (de um amigo; vem <c>insignias</c>,
@@ -67,12 +74,18 @@ public sealed record FicharioDaConta(
             foreach (var (id, no) in mo)
                 if (JsonSeguro.Inteiro(no) is >= 0 and <= ContaLeve.MolduraMaxima and var m) molduras[id] = (int)m;
         var visual = j["visual"] is JsonObject vo ? VisualDe(vo) : null;
+        var acabamentos = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (j["acabamentos"] is JsonObject ac)
+            foreach (var (id, no) in ac.Take(500))
+                if (JsonSeguro.Inteiro(no) is >= 1 and <= 3 and var grau) acabamentos[id] = (int)grau;
         return new FicharioDaConta(ids, emUso != null && ids.Contains(emUso) ? emUso : null, nivelConta, ProgressoDeNivel.DoJson(j), fracao, niveis, bilhetes, liberada, esconder)
-        { Novas = novas, Destaque = destaque, Molduras = molduras, Visual = visual, Cor = Curto(j["cor"], 40) };
+        { Novas = novas, Destaque = destaque, Molduras = molduras, Visual = visual, Cor = Curto(j["cor"], 40), Atelie = AtelieDaConta.DoJson(j["atelie"]), Acabamentos = acabamentos };
     }
 
-    internal static VisualDoFichario? VisualDe(JsonObject vo) => VisualDe(Curto(vo["tipo"], 20), Curto(vo["cor"], 20), Curto(vo["nome"], ContaLeve.NomeDoFicharioMaximo));
-    internal static VisualDoFichario? VisualDe(string? tipo, string? cor, string? nome) => tipo != null || cor != null || nome != null ? new VisualDoFichario(tipo, cor, nome) : null;
+    // o valor de um enfeite que este app ainda não conhece é guardado como veio: ao salvar o fichário ele volta igual, sem apagar o que a pessoa escolheu no PC
+    internal static VisualDoFichario? VisualDe(JsonObject vo) => OuNulo(new VisualDoFichario(Curto(vo["tipo"], 20), Curto(vo["cor"], 20), Curto(vo["nome"], ContaLeve.NomeDoFicharioMaximo),
+        Curto(vo["bolso"], 20), Curto(vo["pingente"], 20), Curto(vo["fonte"], 20)));
+    internal static VisualDoFichario? OuNulo(VisualDoFichario v) => v == new VisualDoFichario(null, null, null) ? null : v;
     static string? Curto(JsonNode? no, int max) => JsonSeguro.Texto(no) is { Length: > 0 } t && t.Length <= max && !t.Any(char.IsControl) ? t : null;
 
     /// <summary>
@@ -88,7 +101,7 @@ public sealed record FicharioDaConta(
         };
         j["destaque"] = new JsonArray(Destaque.Select(i => (JsonNode)JsonValue.Create(i)!).ToArray());
         j["molduras"] = new JsonObject(Molduras.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(p.Value))));
-        if (Visual != null) j["visual"] = new JsonObject { ["tipo"] = Visual.Tipo, ["cor"] = Visual.Cor, ["nome"] = Visual.Nome };
+        if (Visual != null) j["visual"] = new JsonObject { ["tipo"] = Visual.Tipo, ["cor"] = Visual.Cor, ["nome"] = Visual.Nome, ["bolso"] = Visual.Bolso, ["pingente"] = Visual.Pingente, ["fonte"] = Visual.Fonte };
         if (Cor != null) j["cor"] = Cor;
         if (Xp != null) j["xp_conta"] = new JsonObject { ["atual"] = Xp.Atual, ["proximo"] = Xp.Proximo, ["total"] = Xp.Total };
         return j;
@@ -104,8 +117,8 @@ public sealed record FicharioDaConta(
     }
 }
 
-/// <summary>O tipo, a cor e o nome do fichário que a conta escolheu (campos nulos = padrão). Os ids são os do servidor; as cores reais ficam no app.</summary>
-public sealed record VisualDoFichario(string? Tipo, string? Cor, string? Nome);
+/// <summary>O tipo (capa), a cor, o nome e, do Ateliê, o bolso, o pingente e a fonte da etiqueta do fichário (campos nulos = padrão). Os ids são os do servidor; as cores reais ficam no app.</summary>
+public sealed record VisualDoFichario(string? Tipo, string? Cor, string? Nome, string? Bolso = null, string? Pingente = null, string? Fonte = null);
 
 public sealed partial class ContaLeve
 {
@@ -204,19 +217,24 @@ public sealed partial class ContaLeve
         catch (Exception e) { Log.Info("[insignias] moldura: " + e.GetType().Name); return (false, TextoGenerico); }
     }
 
-    /// <summary>Grava o tipo, a cor e o nome do fichário (<c>POST /conta/fichario-visual</c>); nulo em todos limpa para o padrão. Ids de tipo e cor são os do servidor (só letras minúsculas).</summary>
-    public async Task<(bool Ok, string? Texto, VisualDoFichario? Visual)> DefinirVisualDoFicharioAsync(string? tipo, string? cor, string? nome)
+    /// <summary>
+    /// Grava o fichário (<c>POST /conta/fichario-visual</c>). O tipo, a cor e o nome vão sempre (o relay os troca, e nulo é o padrão). Do bolso, do pingente e da fonte só vai o que está em
+    /// <paramref name="enfeites"/> (nulo = volta ao padrão): para o relay, ausente é "mantém", e é assim que a escolha feita no PC depois da última leitura não se perde. Ids são os do servidor (só letras minúsculas).
+    /// </summary>
+    public async Task<(bool Ok, string? Texto, VisualDoFichario? Visual)> DefinirVisualDoFicharioAsync(string? tipo, string? cor, string? nome, IReadOnlyDictionary<string, string?>? enfeites = null)
     {
         try
         {
             nome = string.IsNullOrWhiteSpace(nome) ? null : nome.Trim();
             bool idRuim(string? s) => s != null && (s.Length is 0 or > 20 || !s.All(char.IsAsciiLetterLower));
-            if (idRuim(tipo) || idRuim(cor) || (nome != null && (nome.Length > NomeDoFicharioMaximo || nome.Any(char.IsControl)))) return (false, TextoGenerico, null);
-            var (st, j, texto) = await ChamarComTokenAsync(HttpMethod.Post, "/conta/fichario-visual", new JsonObject { ["tipo"] = tipo, ["cor"] = cor, ["nome"] = nome });
+            if (idRuim(tipo) || idRuim(cor) || (enfeites?.Any(e => e.Key is not ("bolso" or "pingente" or "fonte") || idRuim(e.Value)) ?? false) || (nome != null && (nome.Length > NomeDoFicharioMaximo || nome.Any(char.IsControl)))) return (false, TextoGenerico, null);
+            var corpo = new JsonObject { ["tipo"] = tipo, ["cor"] = cor, ["nome"] = nome };
+            if (enfeites != null) foreach (var (lugar, valor) in enfeites) corpo[lugar] = valor;
+            var (st, j, texto) = await ChamarComTokenAsync(HttpMethod.Post, "/conta/fichario-visual", corpo);
             if (texto != null) return (false, texto, null);
             if (st != HttpStatusCode.OK || j?["erro"] != null) return (false, FraseDeInsignia(j), null);
             // o visual que o servidor guardou vale (ele pode ter limpado ou ajustado algo); sem o campo na resposta, vale o que foi enviado
-            var guardado = j?["visual"] is JsonObject vo ? FicharioDaConta.VisualDe(vo) : FicharioDaConta.VisualDe(tipo, cor, nome);
+            var guardado = j?["visual"] is JsonObject vo ? FicharioDaConta.VisualDe(vo) : FicharioDaConta.OuNulo(new VisualDoFichario(tipo, cor, nome, enfeites?.GetValueOrDefault("bolso"), enfeites?.GetValueOrDefault("pingente"), enfeites?.GetValueOrDefault("fonte")));
             return (true, null, guardado);
         }
         catch (Exception e) { Log.Info("[insignias] visual do fichário: " + e.GetType().Name); return (false, TextoGenerico, null); }
@@ -227,6 +245,7 @@ public sealed partial class ContaLeve
     {
         "item_indisponivel" => "Você ainda não tem essa insígnia.",
         "moldura_nao_alcancada" => "Essa moldura ainda não foi alcançada. Escolha uma de nível menor.",
+        "fichario_enfeite_invalido" => "Esse enfeite não está liberado para você. Escolha outro.",
         "fichario_tipo_invalido" => "Esse tipo de fichário não está liberado para você.",
         "fichario_cor_invalida" => "Essa cor de fichário não existe.",
         "fichario_nome_invalido" => "O nome do fichário pode ter até 24 caracteres, sem quebra de linha.",

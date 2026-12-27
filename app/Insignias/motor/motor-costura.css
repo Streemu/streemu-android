@@ -195,7 +195,23 @@ i.lv{left:0;top:0;width:100%;height:100%;background-size:100% 100%;background-re
 .q-eco :is(.ore,.res>img,.pt){animation:none!important}
 .q-eco .mgp,.q-eco .f-pa>.g1,.q-eco .f-pa>.g3,.q-eco .lv:not(.l-c){display:none}
 /* modo leve do app (a pessoa o liga; no WinForms também a live) e movimento reduzido: foil e costura voltam ao estado neutro. O nível de qualidade leve (PC fraco) NÃO entra aqui */
-.leve :is(.fo,.fio,.cos,.sd,.mgh,.sai,.av,.poco){--cs-px:0;--cs-py:0;--cs-d:0}
-@media(prefers-reduced-motion:reduce){.cena:not(.sempre) :is(.fo,.fio,.cos,.sd,.mgh,.sai,.av,.poco){--cs-px:0;--cs-py:0;--cs-d:0}}
+.leve :is(.fo,.acf,.fio,.cos,.sd,.mgh,.sai,.av,.poco){--cs-px:0;--cs-py:0;--cs-d:0}
+@media(prefers-reduced-motion:reduce){.cena:not(.sempre) :is(.fo,.acf,.fio,.cos,.sd,.mgh,.sai,.av,.poco){--cs-px:0;--cs-py:0;--cs-d:0}}
 /* will-change só nos poucos elementos que se movem, e só enquanto a carta se mexe (.mv): camada demais estoura a memória de uma GPU integrada */
 .mv :is(.fb:not(.lv),.sd,.mgh,.mgh>.in,.sai .cam,.av){will-change:transform}
+/* ---- acabamentos (spec 057): só valem na carta com .ac (degrau 1 a 3); sem o degrau nada aqui se aplica ---- */
+.ac .et{outline:.55cqw solid #d9a441;outline-offset:-1.1cqw}
+.ac2 .et{background:#f7edf8;outline-color:#8f59bd;color:#2a1c52}.ac2 .et i{color:#622b9c}
+.ac3 .et{background:linear-gradient(#2b2560,#141238);color:#ffeab5;outline-color:#ffd36e}.ac3 .et i{color:#ffd36e}
+.ac3 .luz{background:radial-gradient(closest-side,rgba(255,214,120,.8) 40%,rgba(150,120,255,.35) 70%,transparent)}
+/* fio e filete iridescentes (2 e 3): máscara parada, o degradê (maior que a carta) desliza com a inclinação */
+.acf{pointer-events:none;overflow:hidden;border-radius:5.5cqw}
+.acf>.fb{left:0;top:0;width:200%;height:200%;background:repeating-linear-gradient(115deg,#ff9ecb 0,#ffd98f 7%,#b8ffd6 14%,#a8dcff 21%,#cdb4ff 28%,#ff9ecb 35%);transform:translate(calc((var(--cs-px) + 1)*-25%),calc((var(--cs-py) + 1)*-25%))}
+.ac2 .acf{opacity:.76}.ac3 .acf{opacity:.5}
+/* pontos de luz do Estelar: estrelinhas paradas; o brilho lento (só opacity e transform) corre apenas com a carta à vista */
+.aclz{pointer-events:none}.aclz>i{position:absolute;width:var(--s);height:var(--s);margin:calc(var(--s)/-2) 0 0 calc(var(--s)/-2);background:radial-gradient(circle,#fff 0 14%,rgba(255,224,150,.75) 24%,transparent 58%),linear-gradient(#fff6d6,#fff6d6) 50% 50%/100% 9% no-repeat,linear-gradient(#fff6d6,#fff6d6) 50% 50%/9% 100% no-repeat;border-radius:50%}
+.ac3.vista .aclz>i{animation:aclz 4s ease-in-out infinite}@keyframes aclz{0%,100%{opacity:.3;transform:scale(.65)}50%{opacity:1;transform:scale(1.1)}}
+.q-eco .aclz>i{animation:none!important}.q-eco .aclz>i:nth-child(2n){display:none}
+/* o viés da silhueta somado pelo degrau passa perto do rosto: mais fraco, para o contraste da arte não mudar */
+.ac .cam.vac>.f-vi{opacity:.5}.ac .cam.vac>.f-vs{display:none}
+/* a constelação e o filete ficam parados: são SVG da costura */

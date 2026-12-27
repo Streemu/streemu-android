@@ -42,9 +42,19 @@ sealed class CartaDoMotor : FrameLayout
     readonly Handler _relogio = new(Looper.MainLooper!);
     WebView? _web;
     WebMessagePort? _porta;
-    bool _pronta, _aberta, _acabou;
+    bool _iniciada, _pronta, _aberta, _acabou;
+    int _acabamento;
 
-    public CartaDoMotor(Activity tela, PacoteDeInsignia pacote, int larguraPx, int rodapePx) : base(tela) { _tela = tela; _pacote = pacote; _largura = larguraPx; _rodape = rodapePx; }
+    public CartaDoMotor(Activity tela, PacoteDeInsignia pacote, int larguraPx, int rodapePx, int acabamento = 0) : base(tela) { _tela = tela; _pacote = pacote; _largura = larguraPx; _rodape = rodapePx; _acabamento = acabamento; }
+
+    /// <summary>Troca o acabamento (0 a 3, spec 057): a página remonta a insígnia.</summary>
+    public void Acabamento(int grau)
+    {
+        if (grau == _acabamento) return;
+        _acabamento = grau;
+        _aberta = false; // a página desfaz a insígnia antes de montar a nova: se esta falhar, a caixa volta à arte parada
+        if (_iniciada && !_acabou) Montar();
+    }
 
     /// <summary>A WebView deste aparelho roda o motor? (Sem WebView, desligada ou antiga: não.)</summary>
     public static bool Disponivel()
@@ -142,8 +152,9 @@ sealed class CartaDoMotor : FrameLayout
         try { m = JsonNode.Parse(texto) as JsonObject; } catch (System.Text.Json.JsonException) { return; }
         switch (JsonSeguro.Texto(m?["tipo"]))
         {
-            case "iniciada": Montar(); break;
+            case "iniciada": _iniciada = true; Montar(); break;
             case "pronta":
+                if (_pronta) break; // remontada com outro acabamento: o sensor e a troca da arte parada já aconteceram
                 _pronta = true;
                 LogApp.Info($"[insignias] motor pronto em {SystemClock.ElapsedRealtime() - _nasceu} ms (página {JsonSeguro.Inteiro(m!["pagina"])}, montagem {JsonSeguro.Inteiro(m["ms"])})");
                 Pronta?.Invoke();
@@ -167,7 +178,7 @@ sealed class CartaDoMotor : FrameLayout
         var dados = new JsonObject
         {
             ["manifest"] = _pacote.Manifesto(), ["base"] = Origem + "/arte/", ["larg"] = Math.Round(_largura / d * Escala, 1), ["rodape"] = Math.Round(_rodape / d, 1),
-            ["escala"] = Escala, ["qualidade"] = AparelhoFraco(_tela) ? "economico" : null,
+            ["escala"] = Escala, ["qualidade"] = AparelhoFraco(_tela) ? "economico" : null, ["acabamento"] = _acabamento,
         };
         Rodar("Carta.montar(" + dados.ToJsonString() + ")");
     }

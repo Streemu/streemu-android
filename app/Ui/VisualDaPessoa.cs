@@ -62,7 +62,12 @@ static class NomeColorido
             cores = (claro ? c.Claro : c.Escuro).Select(x => Hex(x).ToArgb()).ToArray();
             posicoes = PosicoesDoCromo; vertical = true;
         }
-        if (cores == null) return;
+        if (cores != null) PintarDegrade(t, cores, posicoes, vertical);
+    }
+
+    /// <summary>Um degradê medido pelo texto que de fato aparece (serve também aos efeitos do nome, <see cref="NomeEnfeitado"/>).</summary>
+    public static void PintarDegrade(TextView t, int[] cores, float[]? posicoes, bool vertical)
+    {
         t.SetTextColor(new Color(cores[0]));
         float x0 = float.NaN, x1 = 0, y0 = 0, y1 = 0;
         void Ajustar()

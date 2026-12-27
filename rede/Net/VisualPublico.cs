@@ -4,11 +4,11 @@ namespace Streemu.Net;
 
 /// <summary>
 /// O visual público de uma pessoa: a insígnia em uso, a cor do nome, o nível dela e a moldura. Vem da sala no campo opcional
-/// <c>vis</c> = <c>{ "ins", "nv", "mol", "cor", "nc" }</c> (<c>nc</c> = nível da conta) e o app só desenha; quem decide o que a pessoa mostra é o servidor.
+/// <c>vis</c> = <c>{ "ins", "nv", "mol", "cor", "nc", "est" }</c> (<c>nc</c> = nível da conta; <c>est</c> = <c>{f, e, p}</c>, o nome enfeitado da spec 057) e o app só desenha; quem decide o que a pessoa mostra é o servidor.
 /// Tolerante: campo ausente ou de tipo errado vira nulo (servidor novo nunca derruba a lista). Sem catálogo aqui: id válido é só o formato
 /// (<c>^[a-z0-9-]{1,40}$</c>) e quem desenha ignora o que não conhece. Porte de app/Streemu/Net/VisualPublico.cs do Windows.
 /// </summary>
-public sealed record VisualPublico(string? Insignia, string? Cor, int? Nivel, int? Moldura, int? NivelConta = null)
+public sealed record VisualPublico(string? Insignia, string? Cor, int? Nivel, int? Moldura, int? NivelConta = null, EstiloDoNome? Estilo = null)
 {
     /// <summary>Quantos níveis cada faixa de moldura tem.</summary>
     const int NiveisPorFaixa = 4;
@@ -23,8 +23,9 @@ public sealed record VisualPublico(string? Insignia, string? Cor, int? Nivel, in
         int? nivel = Inteiro(o["nv"]) is { } n && n > 0 ? n : null;
         int? moldura = Inteiro(o["mol"]) is { } m && m >= 0 ? m : null; // 0 é "sem moldura" e vale
         int? nivelConta = Inteiro(o["nc"]) is { } c && c > 0 ? c : null;
-        if (ins == null && cor == null && nivelConta == null) return null; // nível e moldura sem insígnia não desenham nada
-        return new VisualPublico(ins, cor, nivel, moldura, nivelConta);
+        var estilo = EstiloDoNome.DoJson(o["est"], "f", "e", "p");
+        if (ins == null && cor == null && nivelConta == null && estilo == null) return null; // nível e moldura sem insígnia não desenham nada
+        return new VisualPublico(ins, cor, nivel, moldura, nivelConta, estilo);
     }
 
     static string? Texto(JsonNode? no) => no is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) ? s : null;

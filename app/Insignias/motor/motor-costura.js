@@ -47,7 +47,9 @@ const TECIDOS={
  la:p=>`radial-gradient(ellipse at 25% 50%,rgba(255,255,255,.28) 0 24%,transparent 30%) 0 0/3.6cqw 2.6cqw,radial-gradient(ellipse at 75% 50%,rgba(0,0,0,.2) 0 24%,transparent 30%) 0 0/3.6cqw 2.6cqw,${p.a}`,
  flanela:p=>[listra(0,"rgba(240,190,92,.85)",.45,6),listra(90,"rgba(240,190,92,.85)",.45,6),listra(0,"rgba(10,22,40,.5)",3,6),listra(90,"rgba(10,22,40,.5)",3,6),p.a].join(","),
  jeans:p=>[listra(45,"rgba(255,255,255,.13)",.3,.9),listra(90,"rgba(0,0,0,.14)",.25,.7),`linear-gradient(160deg,${p.a},${p.b})`].join(","),
- cetim:p=>`linear-gradient(120deg,${p.b},${p.a} 45%,${p.b})`};
+ cetim:p=>`linear-gradient(120deg,${p.b},${p.a} 45%,${p.b})`,
+ // acetinado noturno do acabamento Prisma: duas dobras de luz, para não confundir com o cetim liso
+ acetinado:p=>[listra(115,"rgba(255,255,255,.07)",.35,1.1),`linear-gradient(135deg,${p.b},${p.a} 24%,${p.b} 48%,${p.a} 72%,${p.b})`].join(",")};
 const MOTIVOS={
  gato:(c,o)=>`<path d="M-34 30C-46 8-42-18-38-40L-16-26Q0-31 16-26L38-40C42-18 46 8 34 30Q18 43 0 43T-34 30Z" fill="${c}"/><g fill="${o}"><circle cx="-16" cy="4" r="5"/><circle cx="16" cy="4" r="5"/></g><path d="M-8 16q4 7 8 0q4 7 8 0" fill="none" stroke="${o}" stroke-width="3.5" stroke-linecap="round"/>`,
  estrela:c=>`<path d="M0-30Q4-4 30 0Q4 4 0 30Q-4 4-30 0Q-4-4 0-30Z" fill="${c}"/>`,
@@ -127,6 +129,12 @@ const PONTOS={
    return S.map(s=>faixa(s,"ms",cm(por[s].map(([p])=>`<path class="ps" d="${p}"/>`).join("")))).join("")+S.map(s=>faixa(s,"mf",cm(por[s].map(([p,c])=>`<g class="pn" style="--c:${c}"><path class="pg" d="${p}"/><path class="pa" d="${p}"/></g>`).join("")))).join("")
    +`<div class="mgh"><div class="in"><div class="pic"><svg viewBox="0 0 1000 1400">${seg.map((s,i)=>{const c=Math.round(i/N*720)%360;return`<path d="${s}" fill="none" stroke="hsl(${c},100%,72%)" stroke-width="12" stroke-linecap="round" opacity=".5"/><path d="${s}" fill="none" stroke="hsl(${(c+160)%360},100%,78%)" stroke-width="5" stroke-linecap="round"/>`}).join("")}</svg></div></div></div><div class="mgp">${Array.from({length:8},()=>'<i class="pq"></i>').join("")}</div>`})():"",
   mascara:`<path d="${d}" ${a} ${base} stroke="#000" stroke-width="11"/><path d="${seg.join("")}" ${a} stroke="#000" stroke-width="11"/>`}}};
+/* ponto do acabamento Estelar: o desenho do fio mágico (alinhavo + fio iridescente em ondas), mas parado e em poucos caminhos (um por faixa de cor), sem facho, partículas nem laço por quadro */
+PONTOS.estelar=P=>{const N=126,Pt=PERIM/N,a='fill="none" stroke-linecap="round" stroke-linejoin="round"',d=dRet(9),base=`stroke-dasharray="22 ${f1(Pt-22)}" stroke-dashoffset="11"`,faixas=["","",""],CORES=["#ffd36e","#e3b3ff","#9fd4ff"]; // ouro, lilás e azul de céu: a noite, não o arco-íris do Prisma
+ for(let i=0;i<N;i++){const sg=i%2?-1:1,pts=[];for(let k=0;k<=6;k++){const s=k/6,[x,y,tx,ty]=em((i+s)*Pt),o=9+sg*7*Math.sin(Math.PI*s);pts.push(f1(x+ty*o)+" "+f1(y-tx*o))}faixas[Math.floor(i/N*21)%3]+="M"+pts.join("L")}
+ const todas=faixas.join("");
+ return{corpo:`<path d="${d}" ${a} ${base} stroke="${SOMB}" stroke-width="7" transform="translate(0 4)"/><path d="${d}" ${a} ${base} stroke="${P.linha}" stroke-width="6"/>`+faixas.map((c,i)=>`<path d="${c}" ${a} stroke="${CORES[i]}" stroke-width="5.5"/>`).join(""),
+  mascara:`<path d="${d}" ${a} ${base} stroke="#000" stroke-width="11"/><path d="${todas}" ${a} stroke="#000" stroke-width="11"/>`}};
 const MASC={},pespM=p=>MASC[p]||(MASC[p]=url(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1400">${PONTOS[p](PALETAS.indigo,"m",false).mascara}</svg>`)+" 0 0/100% 100%");
 // u = prefixo dos ids (único por carta e face). A máscara .ln revela o ponto na abertura sem mexer no dasharray, que é o próprio ponto
 const costura=(P,p,u,vivo)=>{const f=PONTOS[p](P,u,vivo);return{svg:`<defs>${f.defs||""}${vivo?`<mask id="${u}m" maskUnits="userSpaceOnUse" x="-150" y="-150" width="1300" height="1700"><path class="ln" d="${dRet()}" pathLength="1" fill="none" stroke="#fff" stroke-width="64" stroke-dasharray="1 2"/></mask>`:""}</defs><g class="cm" data-mk="${u}m">${f.corpo}</g>`,lados:f.lados||""}};
@@ -273,7 +281,7 @@ function prep(c,C,cams,resolver,M,mf,sfm){
   if(T=="textura"){textura(c,el,f,u,op,resolver);continue} // tem máscara e variáveis próprias (a camada pode ter outros foils)
   if(T=="irid"){irid(c,el,f,u,resolver,lista(cm.foil).filter(x=>x.tipo=="irid").indexOf(f));continue} // idem; n = o índice entre os irid desta camada (pode ter dois: faces e dobras)
   // poupa: [[x,y,w,h]] elipses (como momento.limpo) onde a intensidade cai para 25% (rosto e pele); o preset poupa o foco da carta. area: [x,y,w,h] limita o foil a uma elipse de borda suave
-  const pd=f.poupa??(op||cm.moldura||T=="vies"?[]:[[foco[0],foco[1]-.04,.2,.17]]),pp=pd.map(([x,y,w,h])=>`radial-gradient(ellipse ${w*100}% ${h*100}% at ${x*100}% ${y*100}%,rgba(0,0,0,.25) 55%,#000)`),ar=f.area?`radial-gradient(ellipse ${f.area[2]*100}% ${f.area[3]*100}% at ${f.area[0]*100}% ${f.area[1]*100}%,#000 55%,transparent 100%)`:"linear-gradient(#000,#000)";
+  const pd=f.poupa??(op||cm.moldura||T=="vies"?[]:[[foco[0],foco[1]-.04,.2,.17]]),pp=pd.map(([x,y,w,h])=>`radial-gradient(ellipse ${w*100}% ${h*100}% at ${x*100}% ${y*100}%,rgba(0,0,0,${f.poupaTotal?0:".25"}) 55%,#000)`),ar=f.area?`radial-gradient(ellipse ${f.area[2]*100}% ${f.area[3]*100}% at ${f.area[0]*100}% ${f.area[1]*100}%,#000 55%,transparent 100%)`:"linear-gradient(#000,#000)";
   el.style.setProperty("--pp",pp.length?pp.join(","):"linear-gradient(#000,#000)");el.style.setProperty("--ar",ar);el.style.setProperty("--m",op?"linear-gradient(#000,#000)":`url("${u}")`);if(f.forca!=null)el.style.setProperty("--kf",f.forca);
   if(T=="tingido"&&(Array.isArray(f.giro)||Number.isFinite(f.giro))&&!cm.moldura)gira(q(".f-ti",el),f,pp.length?pp.join(","):"linear-gradient(#000,#000)",ar);
   if(T=="moire"&&(f.centro||f.largura))aneis(q(".f-ml",el),f);
@@ -324,7 +332,7 @@ const faiscas=C=>{const o=typeof C.escapam=="object"?C.escapam:{},R=rnd(hash(C.i
    escrito direto só nos elementos que o consomem (o sujeito, o último composto, de cada regra do CSS que usa var(--cs-...), lido da folha), e a mudança invalida só eles. O mesmo vale em qualquer
    página que carregue este motor (nomes próprios: o motor antigo usa --px e companhia). Sem registerProperty, ou com a folha ilegível, volta ao comportamento antigo (a herança). */
 const VARS_INCL=new Set(["--cs-px","--cs-py","--cs-d","--cs-sx","--cs-sy"]),
- NEUTRALIZAM=".fo,.fio,.cos,.sd,.mgh,.sai,.av,.poco", // as mesmas da regra ".leve :is(...)" do CSS: no modo leve e no movimento reduzido tudo o que está dentro delas vê 0
+ NEUTRALIZAM=".fo,.acf,.fio,.cos,.sd,.mgh,.sai,.av,.poco", // as mesmas da regra ".leve :is(...)" do CSS: no modo leve e no movimento reduzido tudo o que está dentro delas vê 0
  SEM_HERANCA=(()=>{try{if(typeof CSS=="undefined"||!CSS.registerProperty)return false;for(const n of VARS_INCL){try{CSS.registerProperty({name:n,syntax:"*",inherits:false,initialValue:"0"})}catch(e){if(!e||e.name!=="InvalidModificationError")return false}}return true}catch(e){return false}})();
 let SUJEITOS=null; // o seletor dos consumidores, lido uma vez da folha do motor; "*" = não deu para ler: todos os elementos
 function sujeitoDe(sel){ // o último composto do seletor, sem pseudo e sem atributo (o sujeito é o mesmo em qualquer estado da carta)
@@ -354,17 +362,76 @@ function criaHerdadas(c,neutro){
    if(ne===null||sujo)sincroniza();if(sujo)refaz();
    if(V[n]===s)return;V[n]=s;c.style.setProperty(n,s);for(const it of itens.values())poe(it,n)},
   desliga(){mo.disconnect();mc.disconnect()}}}
+/* ---- Acabamentos (spec 057, 3.1): Especial (1), Prisma (2) e Estelar (3) ----
+   A carta repetida evolui sem arte nova: o degrau entra por cima da receita e do manifesto (bloco "alt" opcional). 0 = o desenho de sempre, sem nada a mais.
+   Cada degrau carrega o que o anterior tinha e soma um sinal que se lê no bolso (140 px): 1 = fio dourado-pérola, filete em volta da arte e estrela de 4 pontas; 2 = tecido noturno, filete e fio iridescentes e estrela com viés;
+   3 = moldura noite com constelação, fio mágico, pontos de luz e estrela grande de 6 pontas. Só as raridades com escada (comum, incomum, rara) usam. Tudo parado é SVG estático; o que anda é transform e opacity (CSS). */
+const ESCADA={comum:1,incomum:1,rara:1},PEROLA="#ffe7a8";
+// foil por papel em cada raridade, somado ao da receita. "rosto" do manifesto vira uma poupa total (0% do foil ali): a arte da Mumu não muda de cor nem de contraste
+const ACABAMENTOS={
+ comum:p=>({moldura:{tipo:"moire",forca:.6},fundo:{tipo:"moire",forca:.45,poupa:p,poupaTotal:true}}),
+ incomum:p=>({fundo:{tipo:"paete",semente:7,forca:.7,poupa:p,poupaTotal:true}}),
+ rara:p=>({moldura:{tipo:"matelasse",espaco:36},fundo:{tipo:"tingido",giro:[26,26],forca:.32,poupa:p,poupaTotal:true}})};
+const hsl=h=>{const m=/^#([0-9a-f]{6})$/i.exec(h||"");if(!m)return null;const[r,g,b]=[0,2,4].map(i=>parseInt(m[1].substr(i,2),16)/255),x=Math.max(r,g,b),n=Math.min(r,g,b),l=(x+n)/2,d=x-n;if(!d)return[0,0,l];
+  const s=d/(1-Math.abs(2*l-1)),t=x==r?((g-b)/d+6)%6:x==g?(b-r)/d+2:(r-g)/d+4;return[t*60,s,l]},
+ cor=(h,s,l)=>{const k=n=>(n+h/30)%12,a=s*Math.min(l,1-l),f=n=>Math.round(255*(l-a*Math.max(-1,Math.min(k(n)-3,9-k(n),1)))).toString(16).padStart(2,"0");return"#"+f(0)+f(8)+f(4)},
+ rico=h=>{const v=hsl(h);return v?cor(v[0],Math.min(.72,v[1]*1.5+.14),Math.max(.12,v[2]*.84)):h};
+const ponta=(n,R,r,a0=-Math.PI/2)=>Array.from({length:n*2},(_,i)=>{const a=a0+i*Math.PI/n,k=i%2?r:R;return(i?"L":"M")+f1(k*Math.cos(a))+" "+f1(k*Math.sin(a))}).join("")+"Z";
+// filete em volta da janela da arte, afastado o para fora (a costura fica por fora dele)
+const dJan=o=>{const x=52-o,y=54.6-o,w=896+2*o,h=1254.4+2*o,r=34+o;return`M${x+r} ${y}H${x+w-r}A${r} ${r} 0 0 1 ${x+w} ${y+r}V${y+h-r}A${r} ${r} 0 0 1 ${x+w-r} ${y+h}H${x+r}A${r} ${r} 0 0 1 ${x} ${y+h-r}V${y+r}A${r} ${r} 0 0 1 ${x+r} ${y}Z`};
+const arcoIris=[["#ff9ecb",0],["#ffd98f",.2],["#b8ffd6",.4],["#a8dcff",.6],["#cdb4ff",.8],["#ff9ecb",1]];
+// a estrela bordada: forma diferente em cada degrau, para se reconhecer sem cor
+function selinho(n,x,y,id){
+ const g=(d,i)=>`<g transform="translate(${x} ${y}) rotate(${n==3?0:-10})"><path d="${d}" fill="rgba(10,5,28,.55)" transform="translate(0 10)"/>${i}</g>`,linha=(d,c,w,da="13 9")=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-dasharray="${da}" stroke-linejoin="round" stroke-linecap="round"/>`;
+ if(n==1){const d=ponta(4,74,27);return g(d,`<path d="${d}" fill="#f3c14f" stroke="#fff6dc" stroke-width="12" stroke-linejoin="round"/>${linha(ponta(4,48,19),"#9a6a14",6)}<circle r="9" fill="#fff6dc"/>`)}
+ if(n==2){const d=ponta(5,88,40);return g(d,`<defs><linearGradient id="${id}s" x1="0" y1="0" x2="1" y2="1">${arcoIris.map(([c,o])=>`<stop offset="${o}" stop-color="${c}"/>`).join("")}</linearGradient></defs><path d="${d}" fill="url(#${id}s)" stroke="#fff" stroke-width="9" stroke-linejoin="round"/>${linha(ponta(5,54,26),"#4b2a78",7)}<circle r="13" fill="#fff" />`)}
+ const d=ponta(6,118,54);return g(d,`<path d="${d}" fill="#ffd36e" stroke="#fff8e0" stroke-width="11" stroke-linejoin="round"/>${linha(ponta(6,80,38),"#8a5a10",7)}<path d="${ponta(6,42,20,0)}" fill="#fff8e0"/>`)}
+// constelação bordada nas laterais da moldura (entre a borda e a janela), de ponta a ponta sem passar pelos cantos dos selos
+const constelacaoSvg=()=>{const esq=[[30,250],[50,350],[30,455],[48,560],[28,690],[50,800],[32,900],[48,1010],[30,1120]],dir=esq.map(([x,y])=>[1000-x,y+40]),topo=[[250,30],[350,50],[450,28],[560,48],[660,30],[750,46]];
+ return[esq,dir,topo].map(pts=>`<path d="M${pts.map(p=>p.join(" ")).join("L")}" fill="none" stroke="#ffd36e" stroke-width="6" stroke-linecap="round" opacity=".95"/>${pts.map(([x,y],i)=>`<path transform="translate(${x} ${y})" d="${ponta(4,i%2?27:38,9)}" fill="${i%2?"#fff8e0":"#ffd36e"}" stroke="#2a1c52" stroke-width="3"/>`).join("")}`).join("")};
+// pontos de luz: 8 na moldura e até 6 na arte, fora do rosto
+function luzesHtml(rosto){const[rx,ry]=rosto,fora=([x,y])=>((x/100-rx)/.3)**2+((y/100-ry)/.25)**2>1;
+ const pos=[[2.8,14],[97.2,22],[2.8,44],[97.2,52],[2.8,70],[97.2,78],[30,1.8],[72,98],[14,11],[84,12],[11,62],[89,66],[18,80],[80,38]].filter((p,i)=>i<8||fora(p)).slice(0,14);
+ return`<div class="aclz">${pos.map(([x,y],i)=>`<i style="left:${x}%;top:${y}%;--s:${i%3?3.4:5.2}cqw;animation-delay:-${(i*1.37%5).toFixed(2)}s;animation-duration:${(3.6+i%4*.6).toFixed(1)}s"></i>`).join("")}</div>`}
+/* aplica o degrau na carta já montada (receita + manifesto). Devolve o que o montar() encaixa: foil por papel, ajuste das camadas, SVG e HTML a mais */
+function acabar(C,json,rar,n,id){
+ const alt=json.alt&&typeof json.alt=="object"?json.alt:null,o={...alt,...(alt&&alt[n])};for(const k of["1","2","3"])delete o[k];
+ const rosto=Array.isArray(C.rosto)&&C.rosto.every(Number.isFinite)?C.rosto:[.5,.4],poupa=[[rosto[0],rosto[1]+.02,.3,.24]];
+ const base=typeof C.paleta=="object"?{...PALETAS.indigo,...C.paleta}:PALETAS[C.paleta]||PALETAS.indigo;
+ if(n==1){C.paleta={...base,a:rico(base.a),b:rico(base.b),linha:PEROLA};}
+ else if(n==2){const h=hsl(C.cor),indigo=h&&h[1]>.15&&h[0]>=90&&h[0]<255;C.paleta={...PALETAS[indigo?"indigo":"ametista"],linha:"#fff3cf"};C.tecido="acetinado";C.foil=[...new Set([...C.foil,"cetim"])]}
+ else{C.paleta={...PALETAS.noite,linha:PEROLA,forro:"#e8b352"};C.tecido="cetim";C.costura="estelar";C.foil=[...new Set([...C.foil,"cetim"])]}
+ for(const k of["paleta","tecido","estampa","costura","patches"])if(o[k]!==undefined)C[k]=o[k];
+ if(Array.isArray(o.camadas))C.camadas=o.camadas.map(c=>({...c,arq:c.arq??c.arquivo}));
+ const papeis={...ACABAMENTOS[rar](poupa),...o.acabamento};
+ // o degrau 3 não põe o fio de brilho corrido da receita por cima do fio mágico
+ if(n==3)C.foil=C.foil.filter(f=>f!="fio");
+ const vestir=cams=>{const papel=c=>String(c.arq).split("/").pop().replace(/\.[^.]*$/,""),fundo=cams.find(c=>papel(c)=="fundo")||cams[0];
+  return cams.map(c=>{const extra=lista(papeis[c===fundo?"fundo":papel(c)]).filter(f=>!lista(c.foil).some(x=>x.tipo==f.tipo));
+   const vies=papel(c)=="mumu"&&n>1&&!lista(c.foil).some(x=>x.tipo=="vies");if(vies)extra.push({tipo:"vies"});
+   return extra.length?{...c,foil:[...lista(c.foil),...extra],vies}:c})};
+ // o selo vai no canto livre: sem selo redondo no canto de cima à direita, ali; senão embaixo, do lado oposto ao nome
+ const pats=C.patches||[],onde=!pats[1]?[905,100]:[C.etiqueta=="dir"?95:905,n==3?1190:1235]; // acima da etiqueta do nome
+ const anel=n==2?"#f4ecff":PEROLA,filete=`<path d="${dJan(5)}" fill="none" stroke="rgba(20,10,30,.55)" stroke-width="17"/><path d="${dJan(5)}" fill="none" stroke="${anel}" stroke-width="10"/><path d="${dJan(7)}" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="2.5"/>`;
+ const svg=`<g class="acs">${filete}${n==3?constelacaoSvg():""}</g>`,selo=selinho(n,onde[0],onde[1],id);
+ let html="";
+ // o que muda de cor ao inclinar: no Prisma, o viés (filete e borda) e o pesponto; no Estelar, só o fio mágico (o filete fica dourado)
+ if(n>1){const fio=(PONTOS[C.costura]||PONTOS.reto)(C.paleta,"m",false).mascara,m=url(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1400" preserveAspectRatio="none">${n==2?`<g fill="none" stroke="#000"><path d="${dJan(5)}" stroke-width="9"/><path d="${dRet(19)}" stroke-width="7"/></g>`:""}${fio}</svg>`);
+  html+=`<div class="acf" style="-webkit-mask:${m} 0 0/100% 100%;mask:${m} 0 0/100% 100%"><i class="fb"></i></div>`}
+ if(n==3)html+=luzesHtml(rosto);
+ return{n,papeis,vestir,svg,selo,html}}
 let serie=0;
-// op: { leve, sempre (anima mesmo com as animações do Windows desligadas), acende (ms até a luz acender na abertura "luz"), qualidade (força "completo", "economico" ou "leve") }
+// op: { acabamento (0 a 3), leve, sempre (anima mesmo com as animações do Windows desligadas), acende (ms até a luz acender na abertura "luz"), qualidade (força "completo", "economico" ou "leve") }
 function montar(host,json,resolver,op={}){
  const T0=performance.now();
  const rar=(json.raridade||"comum").normalize("NFD").replace(/[\u0300-\u036f]/g,""),C={estampa:["gato","estrela","lua","controle"],...(RECEITAS[rar]||RECEITAS.comum),...json};
  // as cartas já publicadas guardam no manifesto os campos do motor antigo, e "foil" lá é um objeto (a textura de estrelas): aqui "foil" é a lista da receita (fio, cetim, jacquard). Objeto não é lista: vale a da receita
  if(!Array.isArray(C.foil))C.foil=(RECEITAS[rar]||RECEITAS.comum).foil||[];
  C.momento=json.momento?{...(RECEITAS[rar]||{}).momento,...json.momento}:C.momento;
+ const degrau=Object.hasOwn(ESCADA,rar)?lim(Math.round(+op.acabamento||0),0,3):0,AB=degrau?acabar(C,json,rar,degrau,"ac"+(serie+1)):null;
  const P=typeof C.paleta=="object"?{...PALETAS.indigo,...C.paleta}:PALETAS[C.paleta]||PALETAS.indigo,F=C.foil||[],M=C.momento||{},luz=M.tipo=="luz-apaga",con=M.tipo=="constelacao",id="mc"+ ++serie;
- const AC={...(RECEITAS[rar]||{}).acabamento,...json.acabamento}, // acabamento: foil por papel (fundo, mumu, frente, moldura, selos); o "foil" da própria camada vence
-  cams=C.camadas.map(c=>({z:0,...c,foil:c.foil??AC[String(c.arq).split("/").pop().replace(/\.[^.]*$/,"")]})),salta=cams.filter(c=>c.salta),acesa=cams.filter(c=>c.aceso&&!c.salta),resto=cams.filter(c=>!c.salta&&!c.em&&!(luz&&c.aceso));
+ const AC={...(RECEITAS[rar]||{}).acabamento,...json.acabamento,...(AB&&AB.papeis.moldura?{moldura:AB.papeis.moldura}:{})}, // acabamento: foil por papel (fundo, mumu, frente, moldura, selos); o "foil" da própria camada vence
+  cams0=C.camadas.map(c=>({z:0,...c,foil:c.foil??AC[String(c.arq).split("/").pop().replace(/\.[^.]*$/,"")]})),cams=AB?AB.vestir(cams0):cams0,salta=cams.filter(c=>c.salta),acesa=cams.filter(c=>c.aceso&&!c.salta),resto=cams.filter(c=>!c.salta&&!c.em&&!(luz&&c.aceso));
  // lente gravitacional (momento "continua"): a camada "camada" do campo "lente" ganha um <canvas> WebGL (pronto só depois de aberta a carta) e a imagem do modo leve; o resto da carta não distorce
  const LC=C.lente&&typeof C.lente=="object"?C.lente:null,camL=LC&&cams.find(c=>c.nome==LC.camada&&!c.salta)||null,lenteHtml=camL?`<canvas class="lente-gl"></canvas>${LC.leve?`<img class="lente-leve" alt="" src="${resolver(LC.leve)}">`:""}`:"";
  // matelassê troca a <img> por um <svg> com o filtro de luz; os ids do filtro levam o serial da carta (a carta mora num shadow root, sem getElementById)
@@ -375,7 +442,7 @@ function montar(host,json,resolver,op={}){
  // a camada pode ter mais de um foil ("foil": [...]): cada tipo tem o seu contêiner (as classes não se repetem dentro da camada)
  // em: nome da camada que carrega esta (vai DENTRO do .cam dela e herda toda a transformação: parallax, avanço do sai, escala; o mini buraco nas mãos da Mumu B). estado ("a" | "b"): a camada só aparece nesse estado do momento "continua" (ver "Lente"); origem [x, y] (fração): ponto em volta do qual "escala" cresce (sem ela, a base da camada)
  const fils=c=>cams.filter(k=>k.em===c.nome).map(k=>{const o=Array.isArray(k.origem)?k.origem:[.5,.5];return`<img class="fil" alt="" src="${resolver(k.arq)}" style="transform:scale(${k.escala||1});transform-origin:${f1(o[0]*100)}% ${f1(o[1]*100)}%">`}).join(""); // camadas "em" outra: vão dentro dela (e da cópia "sai" dela, para o mini buraco não ser cortado nas mãos)
- const cam=(c,x="")=>{const fs=lista(c.foil),fil=fils(c);return`<div class="cam${c.segredo?" seg":""}${c.respira?" res":""}${c.sai?" av":""}${temLimite(c)?" kd":""}"${fs.length?` data-k="${cams.indexOf(c)}"`:""}${c.estado?` data-estado="${esc(c.estado)}"`:""}${c.nome?` data-n="${esc(c.nome)}"`:""} style="--z:${c.z};${limite(c)}${c.sai?avanco(c):""}${cresce(c)}"><img alt="" src="${resolver(c.arq)}">${c===camL?lenteHtml:""}${fs.map(f=>f.tipo=="matelasse"?`<div class="fo f-mm">${lvHtml()}</div>`:overHtml(f.tipo,false)).join("")}${fil}${x}</div>`};
+ const cam=(c,x="")=>{const fs=lista(c.foil),fil=fils(c);return`<div class="cam${c.segredo?" seg":""}${c.respira?" res":""}${c.sai?" av":""}${temLimite(c)?" kd":""}${c.vies===true?" vac":""}"${fs.length?` data-k="${cams.indexOf(c)}"`:""}${c.estado?` data-estado="${esc(c.estado)}"`:""}${c.nome?` data-n="${esc(c.nome)}"`:""} style="--z:${c.z};${limite(c)}${c.sai?avanco(c):""}${cresce(c)}"><img alt="" src="${resolver(c.arq)}">${c===camL?lenteHtml:""}${fs.map(f=>f.tipo=="matelasse"?`<div class="fo f-mm">${lvHtml()}</div>`:overHtml(f.tipo,false)).join("")}${fil}${x}</div>`};
  const chat=T=>T?`<div class="cam" style="--z:${T.z??3.4};pointer-events:none"><div class="chat" style="left:${T.x*100}%;top:${T.y*100}%;width:${T.l*100}%"><b>${esc(T.titulo||"ao vivo")}</b>${T.linhas.map(([n,cor,t,q],i)=>`<p class="${q||""}" style="--i:${i}"><i style="color:${cor}">${esc(n)}</i> ${esc(t)}</p>`).join("")}</div></div>`:"";
  const jac=F.includes("jacquard")&&cams.length>1?`<div class="jac" style="${C.foilAte?`-webkit-mask:linear-gradient(#000 ${C.foilAte*100-14}%,transparent ${C.foilAte*100}%);mask:linear-gradient(#000 ${C.foilAte*100-14}%,transparent ${C.foilAte*100}%);`:""}background-image:${estampa(C.estampa,["#f3d9ff","#ffe9b8"],P.b)}"></div>`:"";
  const brasa=(M.brasa||[]).length?`<svg viewBox="0 0 1000 1400" class="brasa">${M.brasa.map(([x,y,s=.8])=>`<g transform="translate(${x*1000} ${y*1400}) scale(${s})">${s>1?'<circle r="46" fill="#ffd76a" opacity=".35"/>':""}${mot("estrela","#fffbe0")}</g>`).join("")}</svg>`:"";
@@ -400,10 +467,10 @@ function montar(host,json,resolver,op={}){
  // (uma cópia por camada com "sai": a Mumu A e a B têm a sua, cada uma só no seu estado)
  const sais=cams.filter(c=>c.sai&&!c.salta),sai=sais[0],saiAc=sais.some(c=>c.sai.acima),saiBaixo=sais.filter(c=>!c.sai.acima).map(c=>saida(c,resolver,fils(c))).join(""),saiCima=sais.filter(c=>c.sai.acima).map(c=>saida(c,resolver,fils(c))).join(""),esc2=C.escapam?faiscas(C):""; // "escapam" na raiz: partículas fora
  marca("montar.molde",T0);const T1=performance.now();
- desenhar(host,`<div class="cena${sai?" tem-sai":""}${saiAc?" sai-ac":""}" style="--pano:${(TECIDOS[C.tecido]||TECIDOS.cetim)(P)};--fx:${foco[0]*100}%;--fy:${foco[1]*100}%;--rx:${res[0]*100}%;--ry:${res[1]*100}%;--rw:${res[2]*100}%;--rh:${res[3]*100}%;${C.brilhoDeFundo?`--poca:${C.brilhoDeFundo}`:""}"><div class="aura"><div class="luz"></div>${sombra}</div><div class="giro"><div class="face frente">
+ desenhar(host,`<div class="cena${sai?" tem-sai":""}${saiAc?" sai-ac":""}${AB?` ac ac${AB.n}`:""}" style="--pano:${(TECIDOS[C.tecido]||TECIDOS.cetim)(P)};--fx:${foco[0]*100}%;--fy:${foco[1]*100}%;--rx:${res[0]*100}%;--ry:${res[1]*100}%;--rw:${res[2]*100}%;--rh:${res[3]*100}%;${C.brilhoDeFundo?`--poca:${C.brilhoDeFundo}`:""}"><div class="aura"><div class="luz"></div>${sombra}</div><div class="giro"><div class="face frente">
 ${C.orelhas?full(orelhas(P.a,P.forro,P.linha),"ors"):""}${conS}<div class="mold"${mf?" data-mf":""}>${F.includes("cetim")?'<div class="cet ca" style="position:absolute;inset:0"></div><div class="cet cb" style="position:absolute;inset:0"></div>':""}${C.bordado?`<div style="position:absolute;inset:0;background-image:${estampa(C.estampa,[P.linha],P.b)};background-size:22cqw 22cqw;opacity:.5"></div>`:""}${molOv}</div>${luz?'<div class="esc p"></div>':""}
 <div class="jan">${resto.map((c,i)=>cam(c)+(i==0?jac+nv(`<div class="cam" style="--z:-1.6"><svg viewBox="0 0 1000 1400">${cams.length>1?nuvem(NUV_T,NC[0],NC[2]):""}</svg></div>`):"")).join("")}${escuro}<div class="poco"></div>${chat(C.chat)}${luz&&M.cordinha!==false?`<button class="cord" style="left:${(M.cordinha||.82)*100}%!important" aria-label="Puxar a cordinha da luz"><svg viewBox="0 0 130 380"><path d="M65-20V300" stroke="#fff3dc" stroke-width="7" stroke-dasharray="15 6"/><g transform="translate(65 325) scale(1.15)">${mot("gato","#f0be5c")}</g></svg></button>`:""}</div>
-<div class="cantos" style="pointer-events:none"><svg viewBox="0 0 1000 1400">${cantos}</svg></div>${saiBaixo}${esc2}${full(cf.svg+pats,"cos")}${sels}${cf.lados}${F.includes("fio")?`<div class="fio" style="border-radius:5.5cqw;-webkit-mask:${pespM(pt)};mask:${pespM(pt)}"><i class="fb"></i></div>`:""}${fosfN}${saiCima}
+<div class="cantos" style="pointer-events:none"><svg viewBox="0 0 1000 1400">${cantos}</svg></div>${saiBaixo}${esc2}${full(cf.svg+(AB?AB.svg:"")+pats+(AB?AB.selo:""),"cos")}${sels}${cf.lados}${F.includes("fio")?`<div class="fio" style="border-radius:5.5cqw;-webkit-mask:${pespM(pt)};mask:${pespM(pt)}"><i class="fb"></i></div>`:""}${AB?AB.html:""}${fosfN}${saiCima}
 ${salta.length?`<div class="jan solta ${C.corte||""}">${salta.map(c=>cam(c,brasa)).join("")}</div>`:brasa?`<div class="jan" style="pointer-events:none"><div class="cam">${brasa}</div></div>`:""}${nv(`<div class="jan" style="pointer-events:none"><div class="cam" style="--z:3"><svg viewBox="0 0 1000 1400">${nuvem(NUV_F,NC[1],NC[2])}</svg></div></div>`)}
 <div class="et ${C.etiqueta||""}">${esc(C.nome)}<i>${INFO[rar][1]}</i>${etOv}</div></div>
 <div class="face verso"><div class="mold"></div><div class="forro" style="background-image:${estampa(C.estampa,["#fff"],P.b)}"></div>${full(cv.svg,"cos")}<div class="tag"><b>${esc(C.nome)}</b><small>${INFO[rar][0]}</small><p>${esc(C.frase)}</p><div>${cuid}</div>${C.cuidado?`<em>${esc(C.cuidado)}</em>`:""}</div></div></div></div>`);
@@ -576,6 +643,8 @@ function ligar(host,c,C,{luz:u,con,X,len},op){
  aplica();if(!forca){for(const r of QG.cenas)if(!r.c.isConnected)QG.cenas.delete(r);QG.cenas.add(reg)}
  const parado=()=>c.classList.contains("leve")||(QUIETO&&!op.sempre), // modo leve (a pessoa ligou) e movimento reduzido do Windows (só a revelação passa sempre e o ignora): foil e costura ficam no estado neutro, sem facho nem luz; é acessibilidade e não liga o botão do app
   S={a:[0,0],v:[0,0],s:[0,0],k:0,raf:0,fora:0,corda:false,abrindo:false,desfaz:false,tok:0,t0:0,ult:0,mv:0,tmv:0,abriu:false,espera:false},herdadas=criaHerdadas(c,()=>parado()),set=herdadas.set;
+ // Estelar: o brilho lento dos pontos de luz só corre com a carta à vista (a classe .vista; sem IntersectionObserver, ficam parados)
+ const vista=c.classList.contains("ac3")&&typeof IntersectionObserver!="undefined"?new IntersectionObserver(es=>c.classList.toggle("vista",es[es.length-1].isIntersecting)):null;if(vista)vista.observe(c);
  // fila de foils de canvas: só anda com a carta fora da abertura, e depois que ela abriu ou ficou 3 s montada (em qualquer nível: fichário, modo leve e grade "todas" nunca abrem); aba escondida segura a fila
  c._livre=()=>!S.abrindo&&!document.hidden&&(S.abriu||S.espera);const espera=setTimeout(()=>{S.espera=true;acordaFila()},3000);
  // lente (momento "continua"): o WebGL sobe na fila, depois da abertura; ate la a carta e a de sempre (fundo reto, estado A). Exceção: a abertura "buraco-negro" (gl:true) o põe na frente da fila já no montar
@@ -616,7 +685,7 @@ function ligar(host,c,C,{luz:u,con,X,len},op){
   const k={c,C,S,Ln,A,aura,vivo,set,mk,puxa,ACENDE,op,nivel,estatica,inclinar},fim=await ab.corre(k);
   if(!fim||fim=="pausa")return; // pausa: só teste, a abertura fica congelada (op.pausa)
   if(!vivo())return;S.abrindo=false;limpa();acordaFila();if(ab.fim)ab.fim(k)}
- return{abrir,virar,inclinar,S,elemento:c,carta:C,get relevoPronto(){return c._rv&&c._rv.n?c._rv.pr:Promise.resolve()},get qualidade(){return nivel()},get medidas(){return medidasDe(forca)},get lentePronta(){return Ln&&Ln.iniciou&&!Ln.pronto?Ln.espera:Promise.resolve()},desligar(){herdadas.desliga();clearTimeout(espera);clearTimeout(S.tb);QG.cenas.delete(reg);if(Ln)Ln.solta();acordaFila()}}}
+ return{abrir,virar,inclinar,S,elemento:c,carta:C,get relevoPronto(){return c._rv&&c._rv.n?c._rv.pr:Promise.resolve()},get qualidade(){return nivel()},get medidas(){return medidasDe(forca)},get lentePronta(){return Ln&&Ln.iniciou&&!Ln.pronto?Ln.espera:Promise.resolve()},desligar(){if(vista)vista.disconnect();herdadas.desliga();clearTimeout(espera);clearTimeout(S.tb);QG.cenas.delete(reg);if(Ln)Ln.solta();acordaFila()}}}
 /* A mesma porta do MotorInsignia: montar(host, manifest, base, {leve, animarSempre}) -> {abrir, destruir, definirLeve, elemento}.
    A carta mora num shadow root: os dois motores e as páginas do app usam classes com o mesmo nome (frente, verso, luz). */
 function noApp(host,m,base,o={}){
@@ -626,7 +695,7 @@ function noApp(host,m,base,o={}){
  raiz.append(palco);host.append(casa);
  const frente=g.MotorInsignia?g.MotorInsignia.momentoDaFrente(m.raridade)*1000:0; // a música da revelação resolve neste instante: é quando a luz acende
  // "camadasCostura": as camadas só do Costura (estados A e B, mini buraco); "camadas" fica para o motor antigo, que não sabe de estado e empilharia tudo
- const carta=montar(palco,{...m,camadas:(m.camadasCostura||m.camadas).map(c=>({...c,arq:c.arquivo}))},a=>b+a,{leve:o.leve,sempre:o.animarSempre,acende:frente,qualidade:o.qualidade,pausa:o.pausa});
+ const carta=montar(palco,{...m,camadas:(m.camadasCostura||m.camadas).map(c=>({...c,arq:c.arquivo}))},a=>b+a,{acabamento:o.acabamento,leve:o.leve,sempre:o.animarSempre,acende:frente,qualidade:o.qualidade,pausa:o.pausa});
  const mostrar=()=>{palco.style.visibility=""},imgs=()=>Promise.all([...palco.querySelectorAll("img")].map(i=>i.decode().catch(()=>{})));
  folha.then(()=>{if(!abrindo)mostrar()});
  return{

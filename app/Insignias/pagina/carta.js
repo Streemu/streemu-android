@@ -97,21 +97,24 @@
 
   /* ---- o app */
   window.Carta = {
-    /* d = { manifest, base, larg (px css da insígnia), rodape (px css do painel), escala (quanto da página está na tela), qualidade ("economico" no aparelho fraco) } */
+    /* d = { manifest, base, larg (px css da insígnia), rodape (px css do painel), escala (quanto da página está na tela), qualidade ("economico" no aparelho fraco), acabamento (0 a 3, spec 057) } */
     async montar(d) {
+      let esta = null; // trocar o acabamento monta outra por cima desta: a que ficou para trás não avisa nem abre a nova
       try {
         if (carta) { carta.destruir(); carta = null; }
         escala = d.escala || 1; // o app amplia a página: só esta parte dela está na tela
         document.documentElement.style.setProperty("--larg", d.larg + "px");
         document.documentElement.style.setProperty("--base", d.rodape + "px");
         const t0 = performance.now();
-        carta = window.MotorInsignia.montar(casa, d.manifest, d.base, { leve: false, qualidade: d.qualidade });
+        esta = carta = window.MotorInsignia.montar(casa, d.manifest, d.base, { leve: false, qualidade: d.qualidade, acabamento: d.acabamento });
         const imgs = [...document.images, ...((carta.elemento.getRootNode().querySelectorAll && carta.elemento.getRootNode().querySelectorAll("img")) || [])];
         await Promise.race([Promise.all(imgs.map((i) => i.decode().catch(() => {}))), new Promise((r) => setTimeout(r, 2500))]);
+        if (carta !== esta) return;
         enviar({ tipo: "pronta", ms: Math.round(performance.now() - t0), pagina: Math.round(t0) });
-        await carta.abrir();
+        await esta.abrir();
+        if (carta !== esta) return;
         enviar({ tipo: "aberta", ms: Math.round(performance.now() - t0), qualidade: carta.qualidade || "" });
-      } catch (e) { enviar({ tipo: "erro", texto: String(e && e.message || e) }); }
+      } catch (e) { if (!esta || carta === esta) enviar({ tipo: "erro", texto: String(e && e.message || e) }); }
     },
     normal,
     /* o painel do app some com o zoom e volta depois: a insígnia não pode pular, então só a folga muda */

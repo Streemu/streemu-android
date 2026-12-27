@@ -199,7 +199,8 @@ public partial class MainActivity
         _conteudo.RemoveAllViews();
         _telaAtual = _aba switch
         {
-            _ when _subtela == Subtela.Fichario => Telas.Fichario(this, FecharSubtela, _ficharioDe, _ficharioNick, AbrirCarta, PersonalizarOFichario),   // vale em qualquer aba: o fichário de um amigo abre pelo Início e pelo Grupos
+            _ when _subtela == Subtela.Fichario => Telas.Fichario(this, FecharSubtela, _ficharioDe, _ficharioNick, AbrirCarta, PersonalizarOFichario, AbrirAtelie),   // vale em qualquer aba: o fichário de um amigo abre pelo Início e pelo Grupos
+            _ when _subtela == Subtela.Atelie => TelaDoAtelie(),
             Aba.Inicio when _subtela == Subtela.Transmitir => Telas.Transmitir(this, FecharSubtela, EscolherQualidade, EscolherSom, ComecarTransmissao),
             Aba.Mais when _subtela == Subtela.Novidades => Telas.Novidades(this, FecharSubtela, Novidades.Ler(), Atualizacao.VersaoInstalada, MostrarNaoLancado),
             Aba.Inicio => Telas.Inicio(this, Assistir, () => Convites.PedirCriacao(this), () => Convites.PedirConvite(this),

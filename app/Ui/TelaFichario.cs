@@ -14,7 +14,7 @@ namespace Streemu.Proto.Ui;
 static partial class Telas
 {
     /// <summary>Ex.: <c>Telas.Fichario(this, FecharSubtela, null, null, AbrirCarta)</c> (o seu) ou <c>Telas.Fichario(this, FecharSubtela, "c-abc…", "Ana", AbrirCarta)</c></summary>
-    public static ScrollView Fichario(Context c, Action voltar, string? deConta, string? nick, Action<string> abrirCarta, Action? personalizar = null)
+    public static ScrollView Fichario(Context c, Action voltar, string? deConta, string? nick, Action<string> abrirCarta, Action? personalizar = null, Action? atelie = null)
     {
         var col = Tema.Coluna(c);
         int m = Margem(c);
@@ -30,6 +30,14 @@ static partial class Telas
             return Rolagem(c, col);
         }
         if (deConta == null && (f.Xp != null || f.NivelConta > 0)) col.AddView(ComMargemDeCima(c, CartaoDoNivel(c, f, null), 8));
+        // a presença do atelie na resposta é a liberação: sem ele a entrada não existe
+        if (deConta == null && atelie != null && f.Liberada && f.Atelie is { } meuAtelie)
+        {
+            var entrada = Tema.Botao(c, meuAtelie.Novos.Count > 0 ? "Ateliê · Novo" : "Ateliê", principal: false);
+            entrada.ContentDescription = meuAtelie.Novos.Count > 0 ? "Ateliê, com enfeite novo" : "Ateliê";
+            entrada.Click += (_, _) => atelie();
+            col.AddView(ComMargemDeCima(c, entrada, 12));
+        }
         if (f.Insignias.Count == 0)
         {
             col.AddView(Vazio(c, Resource.Drawable.mumu_dormindo, "Nenhuma insígnia ainda", deConta == null ? "As insígnias chegam com o uso do Streemu." : "Esta pessoa ainda não tem insígnias."));

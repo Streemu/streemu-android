@@ -197,7 +197,7 @@ static partial class Telas
         textos.SetPadding(Tema.Dp(c, 14), 0, Tema.Dp(c, 12), 0);
         var nome = Tema.Texto(c, Sessao.Apelido, 18, negrito: true);
         nome.SetMaxLines(1); nome.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
-        NomeColorido.Aplicar(nome, f.Cor);
+        NomeEnfeitado.Aplicar(nome, f.Cor, f.Atelie?.Nome);
         if (f.EmUso is { } uso)
         {
             int moldura = f.Molduras.TryGetValue(uso, out var m) ? m : f.Niveis.GetValueOrDefault(uso);   // a moldura escolhida; sem escolha, a do nível da insígnia
@@ -277,7 +277,7 @@ static partial class Telas
         t.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
         t.Gravity = GravityFlags.Center;
         t.SetPadding(Tema.Dp(c, 2), Tema.Dp(c, 4), Tema.Dp(c, 2), 0);
-        NomeColorido.Aplicar(t, vis?.Cor);
+        NomeEnfeitado.Aplicar(t, vis?.Cor, vis?.Estilo);
         item.AddView(t, Tema.Lp(Tema.Cheio, Tema.Ajusta));
         if (vis?.NivelConta is { } nc)
         {
@@ -430,7 +430,7 @@ static partial class Telas
         textos.SetPadding(Tema.Dp(c, 12), 0, 0, 0);
         var nome = Tema.Texto(c, m.Nick, 16, negrito: true);
         nome.SetMaxLines(1); nome.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
-        if (insignia != null) NomeColorido.Aplicar(nome, m.Visual?.Cor);
+        if (insignia != null) NomeEnfeitado.Aplicar(nome, m.Visual?.Cor, m.Visual?.Estilo);
         if (insignia != null && m.Visual?.Insignia is { } ins)
         {
             var rosto = RostoDaInsignia.Tocavel(c, ins, m.Visual.NivelDaMoldura, m.Id, 30, $"Ver insígnia de {m.Nick}", insignia);   // área de 44 dp: o toque nela não dispara o assistir
