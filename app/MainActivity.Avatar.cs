@@ -8,7 +8,7 @@ namespace Streemu.Proto;
 
 /// <summary>
 /// Escolher a própria foto ou GIF de avatar (spec 005): o avatar do cartão "Você", em Mais, abre um menu; o seletor de imagens do Android devolve a escolha
-/// (sem permissão nova: ele entrega acesso só àquela imagem), a imagem é preparada fora da tela e vira o avatar que os amigos recebem.
+/// (sem permissão nova: ele entrega acesso só àquela imagem), a imagem é preparada fora da tela e vira a foto da conta (spec 058).
 /// </summary>
 public partial class MainActivity
 {
@@ -18,7 +18,8 @@ public partial class MainActivity
     void MenuDoAvatar()
     {
         var acoes = new List<AcaoDaFolha> { new(Resource.Drawable.ic_imagem, "Escolher foto ou GIF", EscolherImagemDeAvatar) };
-        if (MeuAvatar.Atual != null) acoes.Add(new(Resource.Drawable.ic_apagar, "Remover foto", MeuAvatar.Remover, Perigosa: true));
+        if (Sessao.FotoParaTentarDeNovo) acoes.Add(new(Resource.Drawable.ic_imagem, "Tentar de novo", Sessao.TentarFotoDeNovo));
+        if (Sessao.TemFoto) acoes.Add(new(Resource.Drawable.ic_apagar, "Remover foto", Sessao.RemoverFoto, Perigosa: true));
         FolhaDeAcoes.Mostrar(this, "Sua foto de perfil", acoes);
     }
 
@@ -51,8 +52,8 @@ public partial class MainActivity
     {
         try
         {
-            var pronto = PreparadorDeAvatar.Preparar(this, uri);
-            RunOnUiThread(() => { MeuAvatar.Definir(pronto); AvisarAvatar(pronto.Aviso ?? "Foto atualizada. Seus amigos já podem ver."); });
+            var pronta = PreparadorDeFoto.Preparar(PreparadorDeAvatar.LerArquivo(this, uri));
+            _ = Sessao.EnviarFoto(pronta);
         }
         catch (AvatarInvalidoException e) { RunOnUiThread(() => AvisarAvatar(e.Message)); }
         catch (Exception e)   // o arquivo é de qualquer app: o decodificador pode falhar de jeitos que não dá para listar

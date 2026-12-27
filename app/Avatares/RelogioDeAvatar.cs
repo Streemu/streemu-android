@@ -54,6 +54,9 @@ static class RelogioDeAvatar
         Agendar();
     }
 
+    /// <summary>A foto desta conta mudou: a animação antiga para. Pode vir de qualquer thread.</summary>
+    public static void Parar(string conta) => _tela.Post(() => { if (_tocando.RemoveAll(t => t.Conta == conta) > 0) Quadro?.Invoke(); });
+
     /// <summary>Para tudo (o app foi ao fundo ou a tela mudou).</summary>
     public static void ParaTudo()
     {

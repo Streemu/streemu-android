@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.44",
-  "versionCode": 45,
-  "notas": "- Corrige o que a revisão do Ateliê achou\n- Leva o Ateliê da Mumu às telas do app\n- Adiciona a rede do Ateliê e o nome enfeitado no vis\n- Sincroniza o motor das insígnias com os acabamentos",
+  "versao": "0.1.45",
+  "versionCode": 46,
+  "notas": "- Não passa a foto para outra conta quando a troca acontece durante o envio\n- Manda a foto no formato que o servidor lê e roda os testes em Windows\n- Tira do celular a foto removida em outro aparelho\n- Só envia a foto do aparelho sozinho para conta que nunca teve foto\n- Passa o avatar do celular a usar a foto guardada na conta\n- Adiciona a foto da conta na rede: rotas, sincronia, cache e testes",
   "obrigatoria": false,
-  "privado": "6f048f7f1ca1bdb847478bd536e1597b7d41a04d"
+  "privado": "2f8489315923f5d69c1e17fffab91e9c53a6a507"
 }

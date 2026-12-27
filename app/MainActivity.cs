@@ -121,6 +121,7 @@ public partial class MainActivity : Android.App.Activity
         _visivel = false;
         EncerrarConviteSeVisto();
         Streemu.Proto.Avatares.RelogioDeAvatar.ParaTudo();   // avatar de GIF não anima com o app no fundo
+        Sessao.CancelarFotos();   // o que ainda não baixou fica para quando a tela voltar
         Sessao.Mudou -= MarcarRedesenho;
         ServicoTransmissao.Mudou -= MarcarRedesenho;
         _miniaturas?.Dispose(); _miniaturas = null;

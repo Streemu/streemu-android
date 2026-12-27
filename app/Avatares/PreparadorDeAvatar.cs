@@ -1,31 +1,31 @@
 using Android.Content;
 using Android.Graphics;
 using Android.Media;
+using Streemu.Net;
 
 namespace Streemu.Proto.Avatares;
 
 /// <summary>
 /// De uma imagem escolhida na galeria ao <see cref="AvatarPronto"/>: recorta o centro em quadrado e reduz para 64 px. Parada vira uma miniatura PNG; um GIF
 /// animado, de qualquer tamanho, vira a <see cref="TiraDeQuadros"/>. Pesado: chamar fora da thread da tela.
-/// Limites do app Windows: arquivo até 25 MB, foto até 24 milhões de pixels, e 120 milhões de pixels-quadro para animar (acima, usa o primeiro quadro).
+/// Limites: arquivo até 25 MB, foto até 50 milhões de pixels (spec 058), GIF animado até 24 milhões de pixels de tela e 120 milhões de pixels-quadro para animar (acima, usa o primeiro quadro).
 /// Uso: <c>var pronto = await Task.Run(() => PreparadorDeAvatar.Preparar(this, uri));</c>
 /// </summary>
 #pragma warning disable CA1422 // Movie é obsoleta desde o Android 9, mas continua sendo o único jeito de pedir um quadro de um GIF em um instante (o ImageDecoder só anima, sem buscar)
 static class PreparadorDeAvatar
 {
-    const long MaxArquivo = 25L * 1024 * 1024, MaxPixels = 24_000_000, MaxPixelsQuadro = 120_000_000;
+    const long MaxArquivo = FotoDaConta.MaxArquivo, MaxPixels = 24_000_000, MaxPixelsQuadro = 120_000_000;
     const int MsPorQuadro = 50;
 
     /// <exception cref="AvatarInvalidoException">Não abriu, é grande demais ou não é imagem.</exception>
-    public static AvatarPronto Preparar(Context c, Android.Net.Uri uri)
+    public static AvatarPronto PrepararBytes(byte[] bytes)
     {
-        var bytes = LerArquivo(c, uri);
-        bool gif = bytes.Length > 6 && bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F';
-        Streemu.Util.Log.Info($"AVATAR preparando: {bytes.Length} bytes, tipo do arquivo '{c.ContentResolver?.GetType(uri)}', {(gif ? "é GIF" : "não é GIF")}");
+        bool gif = FotoDaConta.EhGif(bytes);
+        Streemu.Util.Log.Info($"AVATAR preparando: {bytes.Length} bytes, {(gif ? "é GIF" : "não é GIF")}");
         return gif ? PrepararGif(bytes) : PrepararParado(bytes, aviso: null);
     }
 
-    static byte[] LerArquivo(Context c, Android.Net.Uri uri)
+    public static byte[] LerArquivo(Context c, Android.Net.Uri uri)
     {
         using var entrada = c.ContentResolver?.OpenInputStream(uri)
             ?? throw new AvatarInvalidoException($"Não consegui abrir o arquivo escolhido (origem '{uri.Scheme}'). Escolha a imagem de novo.");
@@ -72,7 +72,7 @@ static class PreparadorDeAvatar
     }
 
     /// <summary>Desenha o filme nos instantes igualmente espaçados e guarda cada quadro já em 64 x 64 (um só bitmap grande é reaproveitado).</summary>
-    static List<Bitmap> Amostrar(Movie filme, int w, int h, int n, int duracao)
+    static List<Bitmap> Amostrar(Movie filme, int w, int h, int n, int duracao, int lado = TiraDeQuadros.Lado)
     {
         using var inteiro = Bitmap.CreateBitmap(w, h, Bitmap.Config.Argb8888!);
         var tela = new Canvas(inteiro);
@@ -82,21 +82,39 @@ static class PreparadorDeAvatar
             inteiro.EraseColor(Color.Transparent);
             filme.SetTime((int)((long)duracao * i / n));
             filme.Draw(tela, 0, 0);
-            quadros.Add(Quadrado(inteiro));
+            quadros.Add(Quadrado(inteiro, lado));
         }
         return quadros;
     }
 
+    /// <summary>
+    /// Os quadros de um GIF da conta no lado pedido, para animar na tela (poucos quadros e pequenos: economia). Null se é parado ou grande demais.
+    /// </summary>
+    public static Animacao? Animar(byte[] bytes, int lado)
+    {
+        using var filme = Movie.DecodeByteArray(bytes, 0, bytes.Length);
+        if (filme == null) return null;
+        int duracao = filme.Duration(), w = filme.Width(), h = filme.Height();
+        if (duracao <= 0 || w <= 0 || h <= 0 || (long)w * h > MaxPixels) return null;
+        int n = Math.Clamp(duracao / MsPorQuadro, 2, QuadrosNaTela);
+        if ((long)w * h * n > MaxPixelsQuadro) return null;
+        var quadros = Amostrar(filme, w, h, n, duracao, lado);
+        return new Animacao(quadros.ToArray(), Enumerable.Repeat(duracao / n, n).ToArray());
+    }
+
+    const int QuadrosNaTela = 30;
+
     static AvatarPronto PrepararParado(byte[] bytes, string? aviso)
     {
-        using var origem = Abrir(bytes);
+        using var origem = Abrir(bytes, 256);
         var quadrado = Quadrado(origem);
         using var png = new MemoryStream();
         quadrado.Compress(Bitmap.CompressFormat.Png!, 100, png);
         return new AvatarPronto(png.ToArray(), FormatoDoAvatar.Png, quadrado, null, aviso);
     }
 
-    static Bitmap Abrir(byte[] bytes)
+    /// <summary>A imagem parada (num GIF, o primeiro quadro), decodificada por amostragem e já virada para o lado certo.</summary>
+    public static Bitmap Abrir(byte[] bytes, int ladoFinal)
     {
         var medidas = new BitmapFactory.Options { InJustDecodeBounds = true };
         BitmapFactory.DecodeByteArray(bytes, 0, bytes.Length, medidas);
@@ -104,56 +122,53 @@ static class PreparadorDeAvatar
             throw new AvatarInvalidoException($"Não consegui abrir essa imagem ({TamanhoLegivel(bytes.Length)}). Escolha um JPEG, PNG, GIF ou WebP.");
         if ((long)medidas.OutWidth * medidas.OutHeight > MaxPixels)
             throw new AvatarInvalidoException($"A imagem tem {medidas.OutWidth}x{medidas.OutHeight} px; o máximo é {MaxPixels / 1_000_000} milhões de pixels. Escolha uma menor.");
-        var opcoes = new BitmapFactory.Options { InSampleSize = Amostragem(Math.Min(medidas.OutWidth, medidas.OutHeight)) };
+        var opcoes = new BitmapFactory.Options { InSampleSize = FotoDaConta.Amostragem(medidas.OutWidth, medidas.OutHeight, ladoFinal) };
         var bmp = BitmapFactory.DecodeByteArray(bytes, 0, bytes.Length, opcoes)
             ?? throw new AvatarInvalidoException($"Não consegui abrir essa imagem ({TamanhoLegivel(bytes.Length)}). Escolha um JPEG, PNG, GIF ou WebP.");
-        return Girar(bmp, GrausDaFoto(bytes));
-    }
-
-    /// <summary>Potência de 2 que ainda deixa o lado menor com pelo menos 256 px (sobra para reduzir bem até 64).</summary>
-    static int Amostragem(int ladoMenor)
-    {
-        int amostra = 1;
-        while (ladoMenor / (amostra * 2) >= 256) amostra *= 2;
-        return amostra;
+        // no HEIC o decodificador do Android já aplica o giro: girar de novo pelo EXIF deitaria a foto
+        return FotoDaConta.EhHeif(bytes) ? bmp : Girar(bmp, OrientacaoDaFoto(bytes));
     }
 
     /// <summary>A câmera grava a foto deitada e anota o giro no EXIF; sem isso o avatar sairia de lado.</summary>
-    static int GrausDaFoto(byte[] bytes)
+    static int OrientacaoDaFoto(byte[] bytes)
     {
         try
         {
             using var exif = new ExifInterface(new MemoryStream(bytes));
-            return exif.GetAttributeInt(ExifInterface.TagOrientation, 1) switch { 3 => 180, 6 => 90, 8 => 270, _ => 0 };
+            return exif.GetAttributeInt(ExifInterface.TagOrientation, 1);
         }
-        catch (Exception e) when (e is IOException or Java.IO.IOException or ArgumentException) { return 0; }
+        catch (Exception e) when (e is IOException or Java.IO.IOException or ArgumentException) { return 1; }
     }
 
-    static Bitmap Girar(Bitmap bmp, int graus)
+    /// <summary>As 8 orientações do EXIF: giro e, nas pares da câmera frontal (2, 4, 5, 7), espelho.</summary>
+    static Bitmap Girar(Bitmap bmp, int orientacao)
     {
-        if (graus == 0) return bmp;
+        int graus = orientacao switch { 3 or 4 => 180, 5 or 6 => 90, 7 or 8 => 270, _ => 0 };
+        bool espelho = orientacao is 2 or 4 or 5 or 7;
+        if (graus == 0 && !espelho) return bmp;
         var matriz = new Matrix();
         matriz.PostRotate(graus);
+        if (espelho) matriz.PostScale(-1, 1);
         var girado = Bitmap.CreateBitmap(bmp, 0, 0, bmp.Width, bmp.Height, matriz, true)!;
         if (!ReferenceEquals(girado, bmp)) bmp.Dispose();
         return girado;
     }
 
-    /// <summary>O centro em quadrado, reduzido pela metade até chegar perto de 64 px (a redução de uma vez só serrilha) e então a 64 x 64. Nunca mexe na origem.</summary>
-    static Bitmap Quadrado(Bitmap origem)
+    /// <summary>O centro em quadrado, reduzido pela metade até chegar perto do lado pedido (a redução de uma vez só serrilha) e então a ele. Nunca mexe na origem.</summary>
+    public static Bitmap Quadrado(Bitmap origem, int alvo = TiraDeQuadros.Lado)
     {
         int lado = Math.Min(origem.Width, origem.Height);
         var atual = Bitmap.CreateBitmap(lado, lado, Bitmap.Config.Argb8888!);
         var fonte = new Rect((origem.Width - lado) / 2, (origem.Height - lado) / 2, (origem.Width + lado) / 2, (origem.Height + lado) / 2);
         new Canvas(atual).DrawBitmap(origem, fonte, new Rect(0, 0, lado, lado), null);
-        while (atual.Width >= TiraDeQuadros.Lado * 2)
+        while (atual.Width >= alvo * 2)
         {
             var metade = Bitmap.CreateScaledBitmap(atual, atual.Width / 2, atual.Height / 2, true)!;
             atual.Dispose();
             atual = metade;
         }
-        if (atual.Width == TiraDeQuadros.Lado) return atual;
-        var pronto = Bitmap.CreateScaledBitmap(atual, TiraDeQuadros.Lado, TiraDeQuadros.Lado, true)!;
+        if (atual.Width == alvo) return atual;
+        var pronto = Bitmap.CreateScaledBitmap(atual, alvo, alvo, true)!;
         atual.Dispose();
         return pronto;
     }

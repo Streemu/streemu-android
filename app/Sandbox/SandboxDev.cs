@@ -86,6 +86,8 @@ static partial class SandboxDev
             case "sair": return await Exclusivo(() => SairAsync(c));
             case "estado": return Estado();
             case "capacidade": return Capacidade(c);
+            case "foto_definir": return await FotoDefinirAsync(i.GetStringExtra("arquivo"));
+            case "foto_remover": return await FotoRemoverAsync();
             case "grupo": return await Exclusivo(() => TrocarGrupoAsync(i.GetStringExtra("grupo")));
             case "cinema_anfitriao": return await CinemaAnfitriaoAsync(c, i.GetStringExtra("arquivo"));
             case "cinema_assistir": return await CinemaAssistirAsync(c, i.GetStringExtra("anfitriao"));
@@ -99,7 +101,7 @@ static partial class SandboxDev
             case "reacoes_responder": return Anfitriao.Ativo is { } a ? Resposta(a.Responder(i.GetStringExtra("texto") ?? "")) : Falha("sem_live", "Este aparelho não está transmitindo.");
             case "reacoes_permitir": Anfitriao.Permitir(i.GetStringExtra("valor") != "nao"); return Ok();
             case "reacoes_silenciar" or "reacoes_ouvir": return Silenciar(i.GetStringExtra("pessoa"), acao == "reacoes_silenciar");
-            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: ping, entrar, sair, estado, capacidade, grupo, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair, live_assistir, live_sair, live_transmitir, live_parar, reagir, reagir_campo, reacoes_responder, reacoes_permitir, reacoes_silenciar, reacoes_ouvir.");
+            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: ping, entrar, sair, estado, capacidade, grupo, foto_definir, foto_remover, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair, live_assistir, live_sair, live_transmitir, live_parar, reagir, reagir_campo, reacoes_responder, reacoes_permitir, reacoes_silenciar, reacoes_ouvir.");
             default: return Falha("acao_desconhecida", "Não existe a ação '" + acao + "'.");
         }
     }
@@ -239,6 +241,7 @@ static partial class SandboxDev
             ["grupos"] = new JsonArray(conta.Grupos.Select(g => (JsonNode)new JsonObject { ["id"] = g.Id, ["nome"] = g.Nome }).ToArray()),
         };
         r["sala"] = Sessao.SandboxSala();
+        r["foto"] = new JsonObject { ["tem"] = Sessao.TemFoto, ["estado"] = Sessao.EstadoDaFoto };
         var filme = FilmeActivity.SandboxAtual();
         var cinema = new JsonObject { ["filme"] = filme?.SandboxEstado() ?? new JsonObject { ["aberto"] = false } };
         var anuncios = new JsonArray();
@@ -265,6 +268,30 @@ static partial class SandboxDev
         bool conectou = await EsperarSalaAsync(10_000);
         var r = Estado();
         if (!conectou) { r["ok"] = false; r["erro"] = "sala_nao_conectou"; r["texto"] = "A sala do grupo não conectou em 10 s (veja sala.status)."; }
+        return r;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- foto da conta (spec 058)
+
+    static async Task<JsonObject> FotoDefinirAsync(string? arquivo)
+    {
+        if (string.IsNullOrEmpty(arquivo)) return Falha("sem_arquivo", "Faltou --es arquivo <caminho dentro do aparelho> (subcomando 'arquivo' do script).");
+        if (!Sessao.Conta.TemConta) return Falha("sem_conta", "Nenhuma conta: use entrar antes.");
+        var r = await Sessao.EnviarFoto(Streemu.Proto.Avatares.PreparadorDeFoto.Preparar(File.ReadAllBytes(arquivo)));
+        return r.Ok ? Resposta(r) : Falha("foto_nao_enviada", r.Texto ?? "");
+    }
+
+    static async Task<JsonObject> FotoRemoverAsync()
+    {
+        var r = await Sessao.RemoverFotoAsync();
+        return r.Ok ? Resposta(r) : Falha("foto_nao_removida", r.Texto ?? "");
+    }
+
+    /// <summary>Só a situação: o id da foto é a permissão de abri-la e não vai para o logcat.</summary>
+    static JsonObject Resposta(ResultadoFoto foto)
+    {
+        var r = Estado();
+        r["situacao"] = foto.Situacao.ToString();
         return r;
     }
 

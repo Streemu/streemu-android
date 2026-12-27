@@ -58,7 +58,7 @@ static partial class Telas
         linha.Click += (_, _) => trocarApelido();
         var av = new Avatar(c);
         string conta = Sessao.Conta.ContaId ?? "eu";
-        av.Mostrar(conta, Sessao.Apelido, Sessao.Avatar(conta));
+        av.Mostrar(conta, Sessao.Apelido, Sessao.Avatar(conta, grande: true));
         av.AnimarSozinho();   // o meu GIF mexe sozinho aqui, para eu ver como os amigos o veem
         av.ContentDescription = "Sua foto de perfil. Toque para trocar";
         av.Click += (_, _) => abrirMenuDoAvatar();   // clicável de propósito: o toque na foto não chega à linha (que troca o nome)
@@ -66,7 +66,7 @@ static partial class Telas
         var textos = Tema.Coluna(c);
         textos.SetPadding(Tema.Dp(c, 14), 0, Tema.Dp(c, 8), 0);
         textos.AddView(Tema.Texto(c, Sessao.Apelido, 18, negrito: true));
-        textos.AddView(Tema.Texto(c, "Toque para mudar o nome · na foto, para trocar a imagem", 14, Tema.TextoApagado));
+        textos.AddView(Tema.Texto(c, Sessao.EstadoDaFoto ?? "Toque para mudar o nome · na foto, para trocar a imagem", 14, Tema.TextoApagado));
         linha.AddView(textos, Tema.Lp(0, Tema.Ajusta, 1));
         linha.AddView(Tema.Icone(c, Resource.Drawable.ic_seta, Tema.TextoApagado));
         cartao.AddView(linha);

@@ -49,7 +49,8 @@ static partial class Sessao
         Conta.NomeMudou += AoMudarNome;
         Insignias.FicharioDoApp.Garantir(c);   // só lê o catálogo e o último fichário do disco; a rede só roda quando a aba Mais abre
         MeuAvatar.Iniciar(c);
-        MeuAvatar.Mudou += () => { AnunciarAvatar(); Avisar(); };
+        MeuAvatar.Mudou += () => { if (Conta.ContaId is { } eu) RelogioDeAvatar.Parar(eu); AnunciarAvatar(); Avisar(); };
+        IniciarFoto(c);   // spec 058: a foto é da conta
         RelayConfig.Token = () => Conta.AcessoAsync();
         Telemetria.Iniciar(c, forcar => Conta.AcessoAsync(forcar), () => Conta.TemConta ? Conta.Servidor : null, () => Apelido);
         UsoDoApp.Iniciar();
@@ -102,6 +103,7 @@ static partial class Sessao
         if (grupoId == GrupoId && Sala != null) return;
         FecharSala();
         GrupoId = grupoId;
+        SincronizarFoto();   // depois do login e ao trocar de grupo; a de outra conta sai daqui na hora
         if (grupoId == null || Conta.ContaId == null || Conta.Servidor == null) { Avisar(); return; }
         _prefs.Edit()!.PutString("grupo", grupoId)!.Apply();
         var sala = new GroupRoom(GroupRoom.RoomUrl(Conta.Servidor, grupoId), Conta.ContaId, Apelido, forcar => Conta.AcessoAsync(forcar));
@@ -115,7 +117,7 @@ static partial class Sessao
     }
 
     /// <summary>O app voltou para a tela (ou a rede mudou): a sala confere a conexão e, se morreu, reconecta na hora em vez de esperar o recuo.</summary>
-    public static void ReconectarSala() => Sala?.ReconectarAgora();
+    public static void ReconectarSala() { Sala?.ReconectarAgora(); SincronizarFoto(); }
 
     static ConnectivityManager.NetworkCallback? _redeCallback;
 
@@ -178,6 +180,7 @@ static partial class Sessao
         }
         lock (_gate) { _miniaturas.Clear(); _avataresPedidos.Clear(); }
         EsquecerEnviosDeAvatar();
+        EsquecerFotos();
         Filme.CinemaSala.Zerar();
     }
 
@@ -231,9 +234,13 @@ static partial class Sessao
     static readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(10) };
 
     public static Bitmap? Miniatura(string streamId) { lock (_gate) return _miniaturas.GetValueOrDefault(streamId); }
-    /// <summary>A imagem do avatar de uma conta: a minha foto, se for a minha conta, ou a que o amigo mandou. Null mostra a inicial colorida.</summary>
-    public static Bitmap? Avatar(string conta)
+    /// <summary>
+    /// A imagem do avatar de uma conta: a do servidor (spec 058; <paramref name="grande"/> onde ela aparece grande), senão a minha deste aparelho
+    /// ou a que o amigo mandou. Null mostra a inicial colorida.
+    /// </summary>
+    public static Bitmap? Avatar(string conta, bool grande = false)
     {
+        if (FotoDe(conta) is { } foto && BitmapDaFoto(foto, grande) is { } doServidor) return doServidor;
         if (conta == Conta.ContaId && MeuAvatar.Atual is { } meu) return meu.Primeiro;
         lock (_gate) return _avatares.GetValueOrDefault(conta);
     }
@@ -241,6 +248,7 @@ static partial class Sessao
     /// <summary>Os quadros do avatar de GIF de uma conta (o meu ou o de um amigo), ou null se o avatar é parado ou não existe.</summary>
     public static Animacao? AvatarAnimado(string conta)
     {
+        if (FotoDe(conta) is { } foto) return AnimacaoDaFoto(foto);
         if (conta == Conta.ContaId) return MeuAvatar.Atual?.Animacao;
         lock (_gate) return _animacoes.GetValueOrDefault(conta);
     }
@@ -255,6 +263,7 @@ static partial class Sessao
         if (sala is { Connected: true } && !ReferenceEquals(sala, _salaContada)) { _salaContada = sala; TelemetriaEssencial.Anotar("feature_sala"); }   // uso da sala, uma vez por sala aberta
         if (sala is { Connected: true })
         {
+            AcompanharFotos(sala);
             // o avatar de cada amigo, uma vez por sala (o PC manda o dele sozinho também; pedir cobre quem já estava lá)
             foreach (var m in sala.Friends)
             {
