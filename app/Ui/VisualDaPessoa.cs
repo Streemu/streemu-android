@@ -35,6 +35,16 @@ static class NomeColorido
         ["cromo-gelo"] = ([0x506280, 0x6F82A2, 0x0B1220, 0x263C5E, 0x4C6590], [0xF6FAFF, 0xD7E3F2, 0x6F82A6, 0x9FBCDD, 0xE8F4FF]),
     };
 
+    /// <summary>Uma cor só, para onde o degradê não cabe (o nome no meio de uma mensagem): a do começo do degradê. Nulo = cor desconhecida ou nenhuma.</summary>
+    public static Color? Solida(string? cor, bool claro) => cor switch
+    {
+        null => null,
+        "lilas" => claro ? LilasClaro : LilasEscuro,
+        _ when Degrades.TryGetValue(cor, out var d) => claro ? d.EsqClaro : d.EsqEscuro,
+        _ when Cromos.TryGetValue(cor, out var c) => Hex((claro ? c.Claro : c.Escuro)[0]),
+        _ => null,
+    };
+
     /// <summary>
     /// Pinta o texto do <paramref name="t"/> com a cor <paramref name="cor"/>. O degradê é medido pelo texto que de fato aparece (largura da linha depois do layout, com reticências e centralização),
     /// então começa onde o texto começa. Nada anima. Ex.: <c>NomeColorido.Aplicar(nome, vis?.Cor)</c>

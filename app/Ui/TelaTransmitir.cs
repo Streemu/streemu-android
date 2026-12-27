@@ -23,6 +23,7 @@ static partial class Telas
         col.AddView(TituloComVoltar(c, "Transmitir", voltar));
         col.AddView(SecaoDeQualidade(c, escolherQualidade));
         col.AddView(SecaoDoSom(c, escolherSom));
+        col.AddView(SecaoDeMensagens(c));
         if (ServicoTransmissao.Erro is { } erro) col.AddView(AvisoDaTransmissao(c, erro, Tema.Erro));
         bool conectada = Sessao.Sala is { Connected: true };
         if (!conectada) col.AddView(AvisoDaTransmissao(c, "Conecte-se ao grupo para transmitir.", Tema.Aviso));
@@ -109,6 +110,31 @@ static partial class Telas
         var t = Tema.Texto(c, nota, 13, Tema.TextoApagado);
         t.SetPadding(0, Tema.Dp(c, 10), 0, 0);
         k.AddView(t);
+        return k;
+    }
+
+    /// <summary>Se quem assiste pode mandar mensagens na live (spec 041). Também muda com a live no ar, em "Mensagens da live".</summary>
+    static View SecaoDeMensagens(Context c)
+    {
+        var k = SecaoDeTransmitir(c, "Mensagens de quem assiste");
+        var pilulas = Tema.Linha(c);
+        // com a tela inteira compartilhada, o Android 15+ esconde o conteúdo das notificações: a da conversa chega em branco
+        var nota = Tema.Texto(c, "O Android pode esconder o texto da notificação durante a live. Leia em \"Mensagens da live\", no Início.", 13, Tema.TextoApagado);
+        nota.SetPadding(0, Tema.Dp(c, 10), 0, 0);
+        void Montar()
+        {
+            pilulas.RemoveAllViews();
+            bool ligadas = PreferenciasDeReacoes.Permitidas;
+            void Escolher(bool valor) { Transmissao.Anfitriao.Permitir(valor); Montar(); }
+            pilulas.AddView(PilulaDeEscolha(c, "Ligadas", ligadas, () => Escolher(true)), Tema.Lp(0, Tema.Ajusta, 1));
+            var lp = Tema.Lp(0, Tema.Ajusta, 1);
+            lp.LeftMargin = Tema.Dp(c, 8);
+            pilulas.AddView(PilulaDeEscolha(c, "Desligadas", !ligadas, () => Escolher(false)), lp);
+            nota.Visibility = ligadas && OperatingSystem.IsAndroidVersionAtLeast(35) ? ViewStates.Visible : ViewStates.Gone;
+        }
+        Montar();
+        k.AddView(pilulas, Tema.Lp(Tema.Cheio, Tema.Ajusta));
+        k.AddView(nota);
         return k;
     }
 

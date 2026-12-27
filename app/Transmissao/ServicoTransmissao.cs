@@ -133,6 +133,7 @@ public class ServicoTransmissao : Service
     MediaProjection? _projecao;
     Captura? _captura;
     Anfitriao? _anfitriao;
+    AvisoDeReacoes? _avisoDeReacoes;
     ProjecaoCb? _cb;
     string _grupo = "";
     int _encerrando;
@@ -143,6 +144,12 @@ public class ServicoTransmissao : Service
     public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
     {
         if (intent?.Action == AcaoParar) { Encerrar(null); return StartCommandResult.NotSticky; }
+        if (intent?.Action == AvisoDeReacoes.AcaoResponder)
+        {
+            if (_avisoDeReacoes is { } aviso) aviso.Responder(intent);
+            else if (_atual == null) StopSelf();   // resposta de uma live que já acabou
+            return StartCommandResult.NotSticky;
+        }
         if (intent == null || _atual != null) { if (_atual == null) StopSelf(); return StartCommandResult.NotSticky; }
         _atual = this;
         _grupo = Sessao.NomeDoGrupo;
@@ -150,6 +157,7 @@ public class ServicoTransmissao : Service
         try
         {
             CriarCanal();
+            AvisoDeReacoes.Esconder(this);   // se o app morreu na live anterior, a notificação da conversa dela ficou
             var n = Notificacao("Preparando a transmissão...");
             if (OperatingSystem.IsAndroidVersionAtLeast(29)) StartForeground(IdNotificacao, n, ForegroundService.TypeMediaProjection);
             else StartForeground(IdNotificacao, n);
@@ -192,6 +200,7 @@ public class ServicoTransmissao : Service
             var anfitriao = _anfitriao = new Anfitriao(captura, mux, q.Kbps);
             anfitriao.Encerrou += texto => Encerrar(texto);
             anfitriao.Mudou += AoMudarEspectadores;
+            _avisoDeReacoes = new AvisoDeReacoes(this, anfitriao);
             captura.Iniciar();   // antes do anfitrião: a qualidade que vai para a sala é o tamanho que a captura aceitou
             anfitriao.Iniciar();
             if (_encerrando != 0) return;   // pararam durante a abertura: o Encerrar já cuida
@@ -228,6 +237,7 @@ public class ServicoTransmissao : Service
         _ = Task.Run(() =>
         {
             try { _anfitriao?.Parar(); } catch (Exception e) { Log.Info("Transmissão: parar anfitrião: " + e.Message); }
+            try { _avisoDeReacoes?.Dispose(); } catch (Exception e) { Log.Info("Transmissão: aviso das mensagens: " + e.Message); }
             try { _captura?.Dispose(); } catch (Exception e) { Log.Info("Transmissão: parar captura: " + e.Message); }
             try
             {

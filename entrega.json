@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.39",
-  "versionCode": 40,
-  "notas": "- Atualiza a Mumu da pipoca com o traço e as cores do character sheet",
+  "versao": "0.1.40",
+  "versionCode": 41,
+  "notas": "- Deixa o aviso da notificação valer também ao transmitir só um app\n- Avisa que o Android 15+ esconde o texto das mensagens na notificação\n- Cala o ×N da reação repetida com o foco do leitor de tela no vídeo\n- Não perde o fim da conversa se a mensagem chega com o teclado abrindo\n- Não repete no leitor de tela a reação que só virou ×N\n- Faz o leitor de tela dizer só a reação nova\n- Mantém a última mensagem à vista quando o teclado abre na conversa\n- Mostra o campo da conversa inteiro acima do teclado no Android 9\n- Recusa a reação quando a ligação já caiu\n- Corrige o que a revisão das reações achou\n- Corrige os nomes de tipos do Android nas reações\n- Adiciona as reações na live, assistindo e transmitindo",
   "obrigatoria": false,
-  "privado": "10a530044561d53779291040c2b474d266401b9a"
+  "privado": "6404c54e0a77780f7098fb87b0f78fbd2bfa34ef"
 }

@@ -76,6 +76,9 @@ public partial class MainActivity : Android.App.Activity
     {
         base.OnNewIntent(intent);
         if (intent == null) return;
+#if DEBUG && STREEMU_DEV
+        if (Sandbox.SandboxDev.TomarPedidoDeTransmitir()) { Transmitir(); return; }   // spec 056: o mesmo caminho do botão, com a captura já liberada por appops
+#endif
         Intent = intent;   // o equivalente a SetIntent: getIntent() passa a ser o link novo
         ReceberCompartilhamento(intent);
         if (_raiz == null) return;
@@ -132,6 +135,7 @@ public partial class MainActivity : Android.App.Activity
         EnvioArquivos.EnvioDeArquivos.AoVoltarParaFrente(this);   // religa o serviço de arquivos se o Android o pausou (spec 030)
         Sessao.ReconectarSala();   // voltou do segundo plano: a conexão pode ter morrido sem aviso
         Sessao.TelaVisivel = true;
+        if (AvisoDeReacoes.ConversaAberta) AvisoDeReacoes.Esconder(this);   // a conversa voltou à vista
         LigarAcompanhar();   // MainActivity.Acompanhar.cs (spec 038)
         Avisos.AvisosDeSegundoPlano.IniciarSeLigado(this);   // liga o serviço dos avisos (com o app na frente o Android deixa)
         if (_raiz == null) return;

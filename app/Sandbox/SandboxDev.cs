@@ -28,7 +28,7 @@ namespace Streemu.Proto.Sandbox;
 /// <c>{"id","ok","grande":true}</c> e o arquivo tem o resto). Todo resultado tem <c>id</c> (o <c>--es id</c> do pedido), <c>acao</c>, <c>ok</c> e, se falhou, <c>erro</c> (código) e <c>texto</c> (português).
 /// </para>
 /// </summary>
-static class SandboxDev
+static partial class SandboxDev
 {
     public const string PacoteDev = "br.com.streemu.proto.spike";
     public const string AcaoDoBroadcast = "br.com.streemu.sandbox.ACAO";
@@ -90,7 +90,16 @@ static class SandboxDev
             case "cinema_anfitriao": return await CinemaAnfitriaoAsync(c, i.GetStringExtra("arquivo"));
             case "cinema_assistir": return await CinemaAssistirAsync(c, i.GetStringExtra("anfitriao"));
             case "cinema_tocar" or "cinema_pausar" or "cinema_pular" or "cinema_sair": return ComandoDeCinema(acao, i.GetIntExtra("s", 0));
-            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: ping, entrar, sair, estado, capacidade, grupo, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair.");
+            case "live_assistir": return await LiveAssistirAsync(c, i.GetStringExtra("dono"));
+            case "live_sair": PlayerActivity.FecharAberto(); return Ok();
+            case "live_transmitir": return await LiveTransmitirAsync(c);
+            case "live_parar": ServicoTransmissao.Parar(); return Ok();
+            case "reagir": return Reagir(i.GetStringExtra("dono"), i.GetStringExtra("texto"));
+            case "reagir_campo": return PlayerActivity.SandboxCampo(i.GetStringExtra("abrir") != "nao") ? Estado() : Falha("sem_campo", "A live da frente não aceita mensagens agora.");
+            case "reacoes_responder": return Anfitriao.Ativo is { } a ? Resposta(a.Responder(i.GetStringExtra("texto") ?? "")) : Falha("sem_live", "Este aparelho não está transmitindo.");
+            case "reacoes_permitir": Anfitriao.Permitir(i.GetStringExtra("valor") != "nao"); return Ok();
+            case "reacoes_silenciar" or "reacoes_ouvir": return Silenciar(i.GetStringExtra("pessoa"), acao == "reacoes_silenciar");
+            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: ping, entrar, sair, estado, capacidade, grupo, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair, live_assistir, live_sair, live_transmitir, live_parar, reagir, reagir_campo, reacoes_responder, reacoes_permitir, reacoes_silenciar, reacoes_ouvir.");
             default: return Falha("acao_desconhecida", "Não existe a ação '" + acao + "'.");
         }
     }
@@ -242,7 +251,7 @@ static class SandboxDev
             });
         cinema["anuncios"] = anuncios;
         r["cinema"] = cinema;
-        r["live"] = new JsonObject { ["transmitindo"] = ServicoTransmissao.AoVivo };
+        r["live"] = EstadoDaLive();
         return r;
     }
 

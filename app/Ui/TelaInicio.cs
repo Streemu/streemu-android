@@ -363,6 +363,14 @@ static partial class Telas
         int n = ServicoTransmissao.Assistindo;
         k.AddView(Tema.Texto(c, (n == 0 ? "Esperando amigos" : n == 1 ? "1 pessoa assistindo" : $"{n} pessoas assistindo") + " · " + Qualidade.Escolhida(c).Nome,
             14, Tema.TextoApagado), Tema.Lp(Tema.Cheio, Tema.Ajusta));
+        if (c is Android.App.Activity tela)
+        {
+            var mensagens = Tema.Botao(c, "Mensagens da live");
+            mensagens.Click += (_, _) => FolhaDaConversa.Mostrar(tela);
+            var lpM = Tema.Lp(Tema.Cheio, Tema.Ajusta);
+            lpM.TopMargin = Tema.Dp(c, 12);
+            k.AddView(mensagens, lpM);
+        }
         var botaoParar = Tema.Botao(c, "Parar transmissão", principal: false);
         botaoParar.Click += (_, _) => parar();
         var lpP = Tema.Lp(Tema.Cheio, Tema.Ajusta);

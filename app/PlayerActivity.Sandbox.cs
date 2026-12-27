@@ -1,0 +1,39 @@
+#if DEBUG && STREEMU_DEV
+using System.Text.Json.Nodes;
+using Streemu.Net;
+
+namespace Streemu.Proto;
+
+/// <summary>Só no build DEV: o que o sandbox (app/Sandbox) precisa do player aberto. Tudo passa pela thread da tela.</summary>
+public partial class PlayerActivity
+{
+    static T NaTela<T>(Func<PlayerActivity, T> f, T semPlayer)
+    {
+        if (_aberto is not { } p) return semPlayer;
+        var r = new TaskCompletionSource<T>();
+        p.RunOnUiThread(() => { try { r.SetResult(f(p)); } catch (Exception e) { r.SetException(e); } });
+        return r.Task.Wait(5000) ? r.Task.Result : semPlayer;
+    }
+
+    internal static JsonArray SandboxPecas() => NaTela(p => new JsonArray(p._molduras.Select(m => (JsonNode)new JsonObject
+    {
+        ["dono"] = m.Peca.Apelido, ["fase"] = m.Peca.Fase.ToString(), ["titulo"] = m.Peca.Titulo, ["pode"] = m.Peca.PodeReagir, ["do_som"] = m == p._doSom,
+        ["a_vista"] = new JsonArray(m.Reacoes.TextosAVista.Select(t => (JsonNode)JsonValue.Create(t)!).ToArray()),
+        ["peca_px"] = $"{m.Width}x{m.Height}", ["video"] = $"{m.Peca.VideoW}x{m.Peca.VideoH}", ["campo_aberto"] = p.CampoAberto, ["teclado_px"] = p._teclado,
+    }).ToArray()), []);
+
+    internal static bool SandboxTocando(string conta) => NaTela(p => p._molduras.Any(m => m.Peca.Conta == conta && m.Peca.EstaTocando), false);
+
+    internal static void SandboxAbrirMais(Member m) => NaTela(p => { p.AbrirDaSala(m, m.Live!); return true; }, false);
+
+    internal static bool SandboxReagir(string? dono, string texto, out string? recusa)
+    {
+        var (achou, frase) = NaTela<(bool, string?)>(p => p._molduras.FirstOrDefault(m => dono == null ? m == p._doSom : string.Equals(m.Peca.Apelido, dono, StringComparison.OrdinalIgnoreCase)) is { } m
+            ? (true, m.Peca.Reagir(texto)) : (false, null), (false, null));
+        recusa = frase;
+        return achou;
+    }
+
+    internal static bool SandboxCampo(bool abrir) => NaTela(p => { if (abrir) p.AbrirCampo(); else p.FecharCampo(); return p.CampoAberto == abrir; }, false);
+}
+#endif

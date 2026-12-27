@@ -18,6 +18,8 @@ enum Enquadramento { Original, Ampliar, Preencher, Widescreen, Classico, Ultrawi
 sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
 {
     public PecaDoPlayer Peca { get; }
+    /// <summary>As mensagens sobre este vídeo (spec 041).</summary>
+    public CamadaDeReacoes Reacoes { get; }
     public Enquadramento Modo { get; set; }
     public (int Largura, int Altura)? Personalizada { get; set; }
     public bool Sobreposta { get; private set; }
@@ -38,6 +40,9 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
         SetBackgroundColor(Color.Black);
         Clickable = true;
         Click += (_, _) => Tocada?.Invoke(this);
+
+        Reacoes = new CamadaDeReacoes(c);   // por cima do vídeo e por baixo da espera
+        AddView(Reacoes, new LayoutParams(Tema.Cheio, Tema.Cheio));
 
         _espera = Tema.Coluna(c);
         _espera.SetGravity(GravityFlags.Center);
@@ -173,6 +178,14 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
         // escondida a nova pode nem nascer). Terminada a troca, a antiga já saiu sem este aviso.
         if (EhDe(_video) || EhDe(_velho)) Peca.PerderSurface();
         bool EhDe(SurfaceView? v) => v?.Holder is { } h && (holder as Java.Lang.Object)?.Handle == (h as Java.Lang.Object)?.Handle;
+    }
+
+    /// <summary>Afasta as mensagens do que tapa a borda de baixo (botões, campo, miniaturas) e do recorte da câmera.</summary>
+    public void LevantarReacoes(int px, int esquerda)
+    {
+        if (Reacoes.LayoutParameters is not LayoutParams p || (p.BottomMargin == px && p.LeftMargin == esquerda)) return;
+        (p.BottomMargin, p.LeftMargin) = (px, esquerda);
+        Reacoes.LayoutParameters = p;
     }
 
     // ================================================================================================ o que aparece

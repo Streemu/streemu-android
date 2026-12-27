@@ -86,6 +86,7 @@ public partial class PlayerActivity
         var lpAviso = new FrameLayout.LayoutParams(Tema.Ajusta, Tema.Ajusta, GravityFlags.Top | GravityFlags.CenterHorizontal);
         lpAviso.TopMargin = Tema.Dp(this, 72);
         _raiz.AddView(_avisoVideo, lpAviso);
+        MontarReacoes();
     }
 
     ImageView BotaoRedondo(int icone, string descricao, Action tocar)
@@ -107,6 +108,7 @@ public partial class PlayerActivity
             if (OperatingSystem.IsAndroidVersionAtLeast(28) && insets.DisplayCutout is { } c) { l = c.SafeInsetLeft; r = c.SafeInsetRight; t = c.SafeInsetTop; }
             foreach (var view in new View[] { a._barra, a._botoes, a._numeros })
                 if (view.LayoutParameters is FrameLayout.LayoutParams p) { p.LeftMargin = Math.Max(p.LeftMargin, l); p.RightMargin = Math.Max(p.RightMargin, r); p.TopMargin = Math.Max(view == a._numeros ? p.TopMargin : 0, t); view.LayoutParameters = p; }
+            a.AoMudarMargens(insets);
             return insets;
         }
     }
@@ -133,8 +135,17 @@ public partial class PlayerActivity
             else v.Animate()!.Alpha(0).SetDuration(200).WithEndAction(new Java.Lang.Runnable(() => { if (!_controlesVisiveis) v.Visibility = ViewStates.Gone; })).Start();
         }
         AtualizarBotaoDeLayout();
+        AtualizarReacoes();
         if (!mostrar) TelaCheia();
-        else if (_editorProporcao == null) _ui.PostDelayed(_esconder, 3000);
+        else if (_editorProporcao == null) _ui.PostDelayed(_esconder, TempoDosControles());
+    }
+
+    /// <summary>3 s, ou o que a pessoa pediu nas opções de acessibilidade do Android (10+): com o leitor de tela, 3 s não dão para chegar aos botões.</summary>
+    int TempoDosControles()
+    {
+        const int padrao = 3000;
+        if (!OperatingSystem.IsAndroidVersionAtLeast(29) || GetSystemService(AccessibilityService) is not Android.Views.Accessibility.AccessibilityManager am) return padrao;
+        return am.GetRecommendedTimeoutMillis(padrao, Android.Views.Accessibility.ContentMode.Controls);
     }
 
     /// <summary>O avatar, o nome e o jogo da barra de cima: os da live que está tocando o som.</summary>

@@ -100,6 +100,7 @@ sealed partial class PecaDoPlayer
     {
         (_ctx, _ui, Conta, Apelido, Jogo, Qualidade, Desde, CodigoTeste) = (ctx, ui, conta, apelido, jogo, qualidade, desde, codigoTeste);
         lock (Vivas) Vivas.Add(this);
+        PrepararReacoes();
     }
 
     // ================================================================================================ pulso de uso e taxa do monitor
@@ -289,6 +290,7 @@ sealed partial class PecaDoPlayer
         finally { _pedindo = false; }
         if (_fechando || tentativa != _tentativa) { link.Dispose(); return; }
         _link = link;
+        OuvirReacoes(link, live.StreamId);
         _taxaHz = 0;   // ligação nova: o transmissor ainda não sabe a taxa do meu monitor
         link.Tunnel.StateChanged += (s, msg) => Streemu.Util.Log.Info($"[{Apelido}] ligação {s}: {msg}");
         _ligacaoTel = sid; _transmissaoTel = live.StreamId; _ligacaoDesde = Environment.TickCount64; _aceitoEm = 0; _videoOkTel = false; _tentativaMidia = 0;
@@ -426,6 +428,7 @@ sealed partial class PecaDoPlayer
     {
         var link = Interlocked.Exchange(ref _link, null);
         if (link == null) return;
+        _reacoes.Soltar();
         FimDaLive(motivo ?? (avisar ? "pedido_de_novo" : "fim"));
         if (avisar && Sessao.Sala is { } sala) _ = sala.SendTo(link.PeerId, new JsonObject { ["tipo"] = "parar", ["sessao"] = link.SessionId });
         if (_tunel == link.Tunnel) { _tunel = null; _relay = null; }
@@ -453,6 +456,7 @@ sealed partial class PecaDoPlayer
         if (Interlocked.Exchange(ref _fechada, 1) == 1) return;
         _fechando = true;
         lock (Vivas) Vivas.Remove(this);
+        _reacoes.Desligar();
         FimDaLive("fechou o player");
         var link = Interlocked.Exchange(ref _link, null);
         var sala = Sessao.Sala;

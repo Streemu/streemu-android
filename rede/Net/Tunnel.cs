@@ -97,6 +97,8 @@ public sealed class Tunnel : IDisposable
     public TurnClient? Turn { get; private set; }
     /// <summary>Recebo o amigo, mas ele não responde meus pings: meus pacotes não chegam nele.</summary>
     public bool OneWay => State == TunnelState.Connected && _oneWayWarned && _lastPongMs < 0;
+    /// <summary>Conectado, mas sem nenhum pacote do amigo há mais que isto: pings saem dos dois lados a cada 1 s, então a ligação caiu e o <see cref="TunnelState.Lost"/> (8 s) ainda vem.</summary>
+    public bool SemOuvirHa(int ms) => _lastRxMs >= 0 && _clock.ElapsedMilliseconds - _lastRxMs > ms;
     /// <summary>Apelido enviado no punch, para o outro lado saber quem está tentando.</summary>
     public string Nick { get; set; } = "";
     /// <summary>

@@ -23,6 +23,7 @@ public partial class PlayerActivity
         peca.Indice = _molduras.Count;
         peca.Mudou += () => AoMudarPeca(m);
         peca.NumerosMudaram += AtualizarNumeros;
+        OuvirReacoes(m);
         m.Tocada += AoTocarPeca;
         m.FecharPedido += FecharPeca;
         m.SomPedido += mm => { _doSom = mm; AplicarSom(); };
@@ -76,11 +77,11 @@ public partial class PlayerActivity
         AtualizarTelaAcesa();
         _fases.TryGetValue(m, out var antes);
         _fases[m] = p.Fase;
-        if (m == _doSom) AtualizarBarra();
+        if (m == _doSom) { AtualizarBarra(); AtualizarReacoes(); }
         if (p.Fase != FaseDaPeca.Tocando && _molduras.Count == 1) { _editorProporcao?.Dismiss(); Controles(false); }
         if (p.Fase == FaseDaPeca.Tocando && antes != FaseDaPeca.Tocando)
         {
-            Controles(true);
+            if (!CampoAberto) Controles(true);   // a live voltou enquanto a pessoa escrevia: os botões ficariam atrás do campo
             if (p.TomarAvisoDeVideo()) MostrarAvisoDeVideo(p.AvisoVideo);
         }
     }
@@ -111,12 +112,15 @@ public partial class PlayerActivity
         }
         // as miniaturas desenham por último, para o nome e o "×" ficarem por cima da principal
         for (int i = 0; i < n; i++) if (destaque && i != principal) _molduras[i].BringToFront();
+        MostrarOuEsconderCamadas();
+        MarcarArrumar();
     }
 
     /// <summary>Toque numa peça: com uma só, mostra ou esconde os controles. Com várias, uma peça fora do destaque vira a principal (um modelo só para "tornar principal").</summary>
     void AoTocarPeca(MolduraDaPeca m)
     {
         if (_molduras.Count > 1 && (!_destaque || m != _principal)) { DefinirPrincipal(m); return; }
+        if (CampoAberto) { FecharCampo(); return; }
         if (m.Peca.EstaTocando) Controles(!_controlesVisiveis);
     }
 
@@ -154,6 +158,7 @@ public partial class PlayerActivity
             m.SomLigado(n > 1 && m == _doSom && !_mudoGlobal);
         }
         AtualizarBarra();
+        AtualizarReacoes();
     }
 
     void AtualizarBotoesMulti()

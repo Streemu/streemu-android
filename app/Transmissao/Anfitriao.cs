@@ -20,7 +20,7 @@ namespace Streemu.Proto.Transmissao;
 /// Threads: a sala chama <see cref="AoReceber"/> de fundo; a captura e o mux chamam <see cref="AoBloco"/> nas threads deles (só enfileira, nunca espera);
 /// cada espectador tem a sua thread de envio. Quem atrasa perde (a fila dele é limitada), e os outros não sentem.
 /// </summary>
-sealed class Anfitriao : IDisposable
+sealed partial class Anfitriao : IDisposable
 {
     /// <summary>
     /// Teto de pessoas assistindo. Cada uma é uma cópia do vídeo saindo pelo upload do celular (~8 Mbit/s a 1080p30): no 4G, 4 já é muito.
@@ -227,6 +227,7 @@ sealed class Anfitriao : IDisposable
             }
             if (!entrou) { link.Dispose(); await Recusar(sala, de, sid, "O celular já parou de transmitir."); return; }
             link.Tunnel.StateChanged += (s, msg) => Log.Info($"ligação com {apelido}: {s} {msg}");
+            OuvirReacoes(esp);
             esp.Thread = new Thread(() => LacoDeEnvio(esp)) { IsBackground = true, Name = "envio-" + apelido };
             esp.Thread.Start();
             link = null;   // daqui em diante é do espectador (Encerrar solta)
@@ -268,6 +269,7 @@ sealed class Anfitriao : IDisposable
             _lista = _espectadores.Values.ToArray();
         }
         _taxas.Esquecer(sid);
+        EsquecerReacoes(sid);
         e.Fim = true;
         e.Acordar();
         Task? aviso = null;
@@ -293,6 +295,7 @@ sealed class Anfitriao : IDisposable
         string[] todos;
         lock (_gate) todos = _espectadores.Keys.ToArray();
         foreach (var sid in todos) Encerrar(sid, avisar: true, esperar: true);
+        FecharReacoes();
         _sala?.SetLive(null);
         _ultimaLive = null;
         // o fim da live em si, como o app Windows manda (MainForm.Telemetria.cs, TelemetriaLive): sem ele a "live" propria nunca fechava no servidor

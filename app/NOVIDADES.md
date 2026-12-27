@@ -4,8 +4,15 @@ frases curtas, sem causa técnica e sem nome de pessoa (o arquivo vai para o rep
 PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última versão); quem lança renomeia a seção para a versão.
 -->
 
-## Não lançado
+## 0.1.40 — 2026-12-27
+- **Reaja na live:** toque em **Reagir** para mandar um emoji ou uma mensagem. Aparece sobre o vídeo de todos que estão assistindo e para quem transmite.
+- Transmitindo do celular, leia e responda pela notificação ou em **Mensagens da live**, no Início. No Android 15 ou mais novo, use **Mensagens da live**: o sistema pode esconder o texto da notificação. Dá para silenciar alguém ou desligar as mensagens.
+- Com um leitor de tela, os botões do player ficam à vista pelo tempo escolhido na acessibilidade do Android.
+
+## 0.1.39 — 2026-12-27
 - **Mumu da pipoca com traço novo:** a mesma pose e a mesma pipoca, com contorno mais nítido e um sorriso maior. Ela aparece no Cinema e enquanto o vídeo abre.
+
+## 0.1.38 — 2026-12-27
 - **Mumu de roupa nova na entrada:** a Mumu com o controle foi redesenhada, de moletom, saia e tênis de gatinho.
 - **Mumu dormindo mais caprichada:** o mesmo desenho, com contorno mais nítido. No tema escuro, as pontas do cabelo ficaram violeta.
 

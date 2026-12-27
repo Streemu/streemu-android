@@ -57,7 +57,9 @@ public partial class PlayerActivity
         if (isInPictureInPictureMode)
         {
             _editorProporcao?.Dismiss();
+            FecharCampo();
             Controles(false);
+            MostrarOuEsconderCamadas();
             _barra.Visibility = _botoes.Visibility = ViewStates.Gone;
             _numeros.Visibility = ViewStates.Gone;
             _btLayout.Visibility = ViewStates.Gone;
@@ -68,6 +70,7 @@ public partial class PlayerActivity
             foreach (var m in _molduras) m.Multi(_molduras.Count > 1);
             _numeros.Visibility = _mostrarNumeros ? ViewStates.Visible : ViewStates.Gone;
             TelaCheia();
+            MostrarOuEsconderCamadas();
             Controles(true);
         }
     }

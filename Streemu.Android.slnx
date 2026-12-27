@@ -36,4 +36,7 @@
   <Folder Name="/testes/FilmeTransmissao/">
     <Project Path="testes/FilmeTransmissao/FilmeTransmissao.Testes.csproj" />
   </Folder>
+  <Folder Name="/testes/Reacoes/">
+    <Project Path="testes/Reacoes/Reacoes.Testes.csproj" />
+  </Folder>
 </Solution>
