@@ -12,9 +12,9 @@ using Streemu.Net;
 namespace Streemu.Proto.Ui;
 
 /// <summary>
-/// Onde se escreve para a live (spec 041): seis emojis de um toque, o campo e o enviar. O mesmo no player e na conversa de quem transmite; as cores são as da tela (<see cref="Paleta.De"/>).
+/// Onde se escreve para a live (spec 041): a carinha da Mumu, até seis emojis de um toque (os que cabem), o campo e o enviar. O mesmo no player e na conversa de quem transmite; as cores são as da tela (<see cref="Paleta.De"/>).
 /// Os emojis mandam sem abrir o teclado; o teclado só abre quando a pessoa toca no campo. Com largura de sobra (deitado, tablet) vira uma linha só, porque ali a altura é o que falta.
-/// Os emotes da Mumu entram na mesma fila dos emojis quando existirem.
+/// A carinha abre a grade dos emotes dentro do próprio campo, no lugar do teclado; quem usa esta peça liga o Voltar a <see cref="FecharGrade"/>.
 /// Uso: <c>var campo = new CampoDeReagir(this, texto =&gt; peca.Reagir(texto));</c>
 /// </summary>
 sealed class CampoDeReagir : LinearLayout
@@ -28,6 +28,11 @@ sealed class CampoDeReagir : LinearLayout
     readonly EditText _campo;
     readonly List<View> _emojis = [];
     readonly ImageView? _olho;
+    readonly BotaoDeEmote _mumu;
+    GradeDeEmotes? _grade;   // só nasce quando abrem: são 21 imagens
+
+    public event Action<bool>? GradeMudou;
+    public bool GradeAberta => _grade?.Visibility == ViewStates.Visible;
 
     /// <param name="enviar">Nulo = foi; senão a frase da recusa, e o texto continua no campo.</param>
     /// <param name="mostrarMensagens">Se dado, a fila ganha o olho que esconde ou mostra as mensagens sobre o vídeo.</param>
@@ -45,6 +50,10 @@ sealed class CampoDeReagir : LinearLayout
         AddView(_linhas, new LayoutParams(Tema.Cheio, Tema.Ajusta));
 
         _fila = Tema.Linha(c);
+        _mumu = new BotaoDeEmote(c, "smug", Tema.Dp(c, 32), mexe: false);
+        _mumu.Click += (_, _) => { if (!FecharGrade()) AbrirGrade(); };
+        MarcarMumu(false);
+        _fila.AddView(_mumu, Tema.Lp(0, Tema.Dp(c, Alvo), 1));
         using var pinta = new Paint();
         // aparelho antigo sem o desenho mostraria um quadrado: o emoji não é oferecido
         foreach (string e in Emojis.Where(e => pinta.HasGlyph(e)))
@@ -88,6 +97,9 @@ sealed class CampoDeReagir : LinearLayout
             if (e.ActionId == ImeAction.Send || (enter && e.Event!.Action == KeyEventActions.Down)) MandarDoCampo();
         };
         _campo.AfterTextChanged += (_, _) => Recusar(null);
+        // tocar no campo troca a grade pelo teclado (o primeiro toque só dá o foco, os seguintes são cliques)
+        _campo.FocusChange += (_, e) => { if (e.HasFocus) FecharGrade(); };
+        _campo.Click += (_, _) => FecharGrade();
         _escrita.AddView(_campo, Tema.Lp(0, Tema.Ajusta, 1));
         var enviarBt = Botao(c, Resource.Drawable.ic_aviao, Color.White, p.Destaque);
         enviarBt.ContentDescription = "Enviar";
@@ -140,13 +152,71 @@ sealed class CampoDeReagir : LinearLayout
         _recusa.Visibility = frase == null ? ViewStates.Gone : ViewStates.Visible;
     }
 
-    /// <summary>Fecha o teclado e solta o foco. <paramref name="limpar"/>: o campo passou a ser de outra live.</summary>
+    /// <summary>Fecha o teclado e a grade e solta o foco. <paramref name="limpar"/>: o campo passou a ser de outra live.</summary>
     public void Soltar(bool limpar)
+    {
+        FecharGrade();
+        EsconderTeclado();
+        Recusar(null);
+        if (limpar) _campo.Text = "";
+    }
+
+    void EsconderTeclado()
     {
         ((InputMethodManager?)Context!.GetSystemService(Context.InputMethodService))?.HideSoftInputFromWindow(WindowToken, HideSoftInputFlags.None);
         _campo.ClearFocus();
-        Recusar(null);
-        if (limpar) _campo.Text = "";
+    }
+
+    public void AbrirGrade()
+    {
+        if (GradeAberta) return;
+        EsconderTeclado();   // antes de a grade aparecer: se o foco voltar ao campo, ela ainda não é fechada por isso
+        if (_grade == null) AddView(_grade = new GradeDeEmotes(Context!, Escolher), new LayoutParams(Tema.Cheio, Tema.Ajusta));
+        _grade.Visibility = ViewStates.Visible;
+        MarcarMumu(true);
+        GradeMudou?.Invoke(true);
+    }
+
+    /// <returns>Se havia grade aberta: é o que o Voltar consome antes de fechar o campo.</returns>
+    public bool FecharGrade()
+    {
+        if (!GradeAberta) return false;
+        _grade!.Visibility = ViewStates.Gone;
+        MarcarMumu(false);
+        GradeMudou?.Invoke(false);
+        return true;
+    }
+
+    protected override void OnVisibilityChanged(View changedView, ViewStates visibility)
+    {
+        base.OnVisibilityChanged(changedView, visibility);
+        if (visibility == ViewStates.Visible && IsAttachedToWindow && IsShown) _ = ImagensDosEmotes.AquecerAsync(Resources!, Tema.Dp(Context!, GradeDeEmotes.LadoDoEmote));
+    }
+
+    void MarcarMumu(bool aberta)
+    {
+        _mumu.Background = Tema.Tocavel(Context!, aberta ? Paleta.De(Context!).Campo : Color.Transparent, 24);
+        _mumu.ContentDescription = aberta ? "Fechar os emotes da Mumu" : "Abrir os emotes da Mumu";
+    }
+
+    // com o campo vazio manda na hora, como os emojis; com texto, o código entra onde está o cursor. A recusa fica à vista com a grade fechada
+    void Escolher(string id)
+    {
+        string codigo = $":{id}:", escrito = _campo.Text ?? "";
+        if (Reacoes.Limpar(escrito).Length == 0)
+        {
+            FecharGrade();
+            Mandar(codigo);
+            return;
+        }
+        int a = _campo.SelectionStart, b = _campo.SelectionEnd;
+        int de = a < 0 ? escrito.Length : Math.Min(a, b), ate = a < 0 ? escrito.Length : Math.Max(a, b);
+        string novo = (de > 0 && !char.IsWhiteSpace(escrito[de - 1]) ? " " : "") + codigo + (ate < escrito.Length && !char.IsWhiteSpace(escrito[ate]) ? " " : "");
+        FecharGrade();
+        // o filtro do campo cortaria o código ao meio: ou cabe inteiro, ou não entra
+        if (escrito.Length - (ate - de) + novo.Length > Reacoes.MaximoDeTexto) { Recusar($"O emote não cabe: a mensagem vai até {Reacoes.MaximoDeTexto} caracteres."); return; }
+        _campo.EditableText!.Replace(de, ate, new Java.Lang.String(novo));
+        _campo.SetSelection(de + novo.Length);
     }
 
     protected override void OnConfigurationChanged(Configuration? newConfig)
@@ -158,9 +228,9 @@ sealed class CampoDeReagir : LinearLayout
     protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
     {
         base.OnSizeChanged(w, h, oldw, oldh);
-        // tela muito estreita: menos emojis, nunca alvos menores
+        // tela muito estreita: menos emojis, nunca alvos menores; a carinha da Mumu fica
         // pela largura nova desta view: aqui os filhos ainda têm a antiga (zero, na primeira abertura)
-        int cabem = Math.Max(1, w / Tema.Dp(Context!, Alvo) - (_olho != null ? 1 : 0));
+        int cabem = Math.Max(0, w / Tema.Dp(Context!, Alvo) - (_olho != null ? 2 : 1));
         if (w != oldw) Post(() => { for (int i = 0; i < _emojis.Count; i++) _emojis[i].Visibility = i < cabem || _linhas.Orientation == Android.Widget.Orientation.Horizontal ? ViewStates.Visible : ViewStates.Gone; });
     }
 
@@ -170,7 +240,7 @@ sealed class CampoDeReagir : LinearLayout
         bool umaLinha = c.Resources!.Configuration!.ScreenWidthDp >= LarguraDeUmaLinha;
         _linhas.Orientation = umaLinha ? Android.Widget.Orientation.Horizontal : Android.Widget.Orientation.Vertical;
         _linhas.SetGravity(GravityFlags.CenterVertical);
-        int quantos = _emojis.Count + (_olho != null ? 1 : 0);
+        int quantos = _emojis.Count + (_olho != null ? 2 : 1);   // a Mumu, os emojis e o olho
         _fila.LayoutParameters = umaLinha ? Tema.Lp(Tema.Dp(c, Alvo) * quantos, Tema.Ajusta) : Tema.Lp(Tema.Cheio, Tema.Ajusta);
         var lp = umaLinha ? Tema.Lp(0, Tema.Ajusta, 1) : Tema.Lp(Tema.Cheio, Tema.Ajusta);
         if (umaLinha) lp.LeftMargin = Tema.Dp(c, 8); else lp.TopMargin = Tema.Dp(c, 4);

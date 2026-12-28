@@ -37,6 +37,8 @@ public partial class PlayerActivity
         _raiz.AddView(_btReagir, lpB);
 
         _campo = new CampoDeReagir(this, Reagir, MostrarMensagens);
+        // a grade fecha o teclado, que deixaria as barras do sistema para trás
+        _campo.GradeMudou += aberta => { if (aberta) TelaCheia(); MarcarArrumar(); };
         _faixaDoCampo = Tema.Linha(this, GravityFlags.Center);
         _faixaDoCampo.SetBackgroundColor(Color.Argb(225, 0x17, 0x15, 0x23));
         _faixaDoCampo.Clickable = true;   // tocar entre os botões não é tocar no vídeo
@@ -181,12 +183,17 @@ public partial class PlayerActivity
         }
     }
 
-    // ================================================================================================ o voltar fecha o campo
+    // ================================================================================================ o voltar fecha a grade dos emotes e depois o campo
+
+    void VoltarNoCampo()
+    {
+        if (!_campo.FecharGrade()) FecharCampo();
+    }
 
     void RegistrarVoltarDoCampo()
     {
         if (!OperatingSystem.IsAndroidVersionAtLeast(33) || _voltarDoCampo != null) return;
-        var v = new VoltarDoCampo(() => FecharCampo());
+        var v = new VoltarDoCampo(VoltarNoCampo);
         _voltarDoCampo = v;
         OnBackInvokedDispatcher.RegisterOnBackInvokedCallback(0, v);
     }
@@ -201,7 +208,7 @@ public partial class PlayerActivity
 #pragma warning disable CS0672, CA1422
     public override void OnBackPressed()
     {
-        if (CampoAberto) { FecharCampo(); return; }
+        if (CampoAberto) { VoltarNoCampo(); return; }
         base.OnBackPressed();
     }
 #pragma warning restore CS0672, CA1422

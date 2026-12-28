@@ -4,6 +4,9 @@ using System.Text.Json.Nodes;
 
 namespace Streemu.Net;
 
+/// <summary>Um pedaço de uma mensagem: texto, ou um emote (aí o <c>Texto</c> é o código dele, como veio).</summary>
+public readonly record struct PedacoDeReacao(string Texto, string? Emote);
+
 /// <summary>
 /// As reações na live (spec 041): formato das mensagens de controle do túnel, limpeza do texto e limites. C# puro, sem janela, para o Android usar o mesmo arquivo.
 /// O texto de uma pessoa nunca vai a log, telemetria nem disco.
@@ -16,6 +19,37 @@ public static class Reacoes
 
     /// <summary>Quando repetir o <see cref="Ola"/> sem resposta, contado da conexão: o túnel já repete cada mensagem, isto cobre a perda das três.</summary>
     public static readonly IReadOnlyList<int> EsperasDoOlaMs = [2000, 6000, 15000];
+
+    /// <summary>Os emotes da Mumu (spec 041, 4.1): <c>:id:</c> no próprio texto, então o protocolo não muda e quem não conhece lê o código. A mesma lista, na mesma ordem, em <c>reacoes-modelo.ts</c>.</summary>
+    public static readonly IReadOnlyList<string> Emotes = ["smug", "yesyes", "clueless", "sussy", "ragey", "giggles", "gigachad", "jam", "nerd", "donowall", "wajaja",
+        "neko", "sadge", "surto", "nono", "notas", "grana", "serio", "danca", "feliz", "rave"];
+
+    /// <summary>Os que se mexem (spec 060): quantos quadros a tira tem e quanto dura cada um. A mesma tabela em <c>reacoes-modelo.ts</c>.</summary>
+    public static readonly IReadOnlyDictionary<string, (int Quadros, int Ms)> Animados = new Dictionary<string, (int, int)>
+    {
+        ["smug"] = (6, 45), ["jam"] = (16, 60), ["wajaja"] = (12, 50), ["yesyes"] = (10, 50), ["giggles"] = (12, 40), ["ragey"] = (24, 50), ["donowall"] = (20, 60),
+        ["neko"] = (20, 60), ["sadge"] = (24, 60), ["surto"] = (12, 70), ["nono"] = (8, 55), ["notas"] = (16, 60), ["grana"] = (26, 60), ["serio"] = (19, 95),
+        ["danca"] = (16, 60), ["feliz"] = (10, 54), ["rave"] = (16, 60),
+    };
+
+    /// <summary>A mensagem em pedaços, na ordem; juntar os <c>Texto</c> devolve o original. Só o código exato e minúsculo vira emote.</summary>
+    public static IReadOnlyList<PedacoDeReacao> Partir(string texto)
+    {
+        var pedacos = new List<PedacoDeReacao>();
+        int solto = 0;
+        for (int i = 0; i < texto.Length;)
+        {
+            if (EmoteEm(texto, i) is not { } id) { i++; continue; }
+            if (i > solto) pedacos.Add(new(texto[solto..i], null));
+            pedacos.Add(new(texto.Substring(i, id.Length + 2), id));
+            solto = i += id.Length + 2;
+        }
+        if (solto < texto.Length) pedacos.Add(new(texto[solto..], null));
+        return pedacos;
+    }
+
+    static string? EmoteEm(string texto, int i) => texto[i] != ':' ? null
+        : Emotes.FirstOrDefault(id => i + id.Length + 1 < texto.Length && texto[i + id.Length + 1] == ':' && string.CompareOrdinal(texto, i + 1, id, 0, id.Length) == 0);
 
     public static JsonObject MontarOla() => new() { ["type"] = Ola, ["v"] = Versao };
     public static JsonObject MontarEstado(bool pode) => new() { ["type"] = Estado, ["v"] = Versao, ["pode"] = pode };
@@ -87,20 +121,31 @@ public static class Reacoes
         if (s.Length <= maximo) return s;
         int fim = 0;
         while (fim < s.Length && StringInfo.GetNextTextElementLength(s, fim) is var n && fim + n <= maximo) fim += n;
+        // um código partido apareceria como ":smu": sai inteiro
+        int inicio = 0;
+        foreach (var p in Partir(s))
+        {
+            if (p.Emote != null && inicio < fim && inicio + p.Texto.Length > fim) return s[..inicio];
+            inicio += p.Texto.Length;
+        }
         return s[..fim];
     }
 
-    /// <summary>Só emoji, e poucos: aparece grande.</summary>
+    /// <summary>Só emoji ou emote, e poucos: aparece grande.</summary>
     public static bool SoEmoji(string texto)
     {
         int quantos = 0;
-        for (int i = 0; i < texto.Length;)
+        foreach (var pedaco in Partir(texto))
         {
-            int n = StringInfo.GetNextTextElementLength(texto, i);
-            var letra = texto.AsSpan(i, n);
-            i += n;
-            if (letra is " ") continue;
-            if (!EhEmoji(letra) || ++quantos > EmojisGrandes) return false;
+            if (pedaco.Emote != null) { if (++quantos > EmojisGrandes) return false; continue; }
+            for (int i = 0; i < pedaco.Texto.Length;)
+            {
+                int n = StringInfo.GetNextTextElementLength(pedaco.Texto, i);
+                var letra = pedaco.Texto.AsSpan(i, n);
+                i += n;
+                if (letra is " ") continue;
+                if (!EhEmoji(letra) || ++quantos > EmojisGrandes) return false;
+            }
         }
         return quantos > 0;
     }

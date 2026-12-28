@@ -20,6 +20,7 @@ public partial class PlayerActivity
         ["dono"] = m.Peca.Apelido, ["fase"] = m.Peca.Fase.ToString(), ["titulo"] = m.Peca.Titulo, ["pode"] = m.Peca.PodeReagir, ["do_som"] = m == p._doSom,
         ["a_vista"] = new JsonArray(m.Reacoes.TextosAVista.Select(t => (JsonNode)JsonValue.Create(t)!).ToArray()),
         ["peca_px"] = $"{m.Width}x{m.Height}", ["video"] = $"{m.Peca.VideoW}x{m.Peca.VideoH}", ["campo_aberto"] = p.CampoAberto, ["teclado_px"] = p._teclado,
+        ["grade_aberta"] = p._campo.GradeAberta, ["emotes_a_vista"] = m.Reacoes.EmotesAVista, ["quadros_trocados"] = m.Reacoes.QuadrosTrocados,
     }).ToArray()), []);
 
     internal static bool SandboxTocando(string conta) => NaTela(p => p._molduras.Any(m => m.Peca.Conta == conta && m.Peca.EstaTocando), false);
@@ -35,5 +36,13 @@ public partial class PlayerActivity
     }
 
     internal static bool SandboxCampo(bool abrir) => NaTela(p => { if (abrir) p.AbrirCampo(); else p.FecharCampo(); return p.CampoAberto == abrir; }, false);
+
+    internal static bool SandboxGrade(bool abrir) => NaTela(p =>
+    {
+        if (!abrir) { p._campo.FecharGrade(); return true; }
+        p.AbrirCampo();
+        if (p.CampoAberto) p._campo.AbrirGrade();
+        return p._campo.GradeAberta;
+    }, false);
 }
 #endif

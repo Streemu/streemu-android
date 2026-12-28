@@ -98,10 +98,11 @@ static partial class SandboxDev
             case "live_parar": ServicoTransmissao.Parar(); return Ok();
             case "reagir": return Reagir(i.GetStringExtra("dono"), i.GetStringExtra("texto"));
             case "reagir_campo": return PlayerActivity.SandboxCampo(i.GetStringExtra("abrir") != "nao") ? Estado() : Falha("sem_campo", "A live da frente não aceita mensagens agora.");
+            case "reagir_grade": return PlayerActivity.SandboxGrade(i.GetStringExtra("abrir") != "nao") ? Estado() : Falha("sem_campo", "A live da frente não aceita mensagens agora.");
             case "reacoes_responder": return Anfitriao.Ativo is { } a ? Resposta(a.Responder(i.GetStringExtra("texto") ?? "")) : Falha("sem_live", "Este aparelho não está transmitindo.");
             case "reacoes_permitir": Anfitriao.Permitir(i.GetStringExtra("valor") != "nao"); return Ok();
             case "reacoes_silenciar" or "reacoes_ouvir": return Silenciar(i.GetStringExtra("pessoa"), acao == "reacoes_silenciar");
-            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: ping, entrar, sair, estado, capacidade, grupo, foto_definir, foto_remover, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair, live_assistir, live_sair, live_transmitir, live_parar, reagir, reagir_campo, reacoes_responder, reacoes_permitir, reacoes_silenciar, reacoes_ouvir.");
+            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: ping, entrar, sair, estado, capacidade, grupo, foto_definir, foto_remover, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair, live_assistir, live_sair, live_transmitir, live_parar, reagir, reagir_campo, reagir_grade, reacoes_responder, reacoes_permitir, reacoes_silenciar, reacoes_ouvir.");
             default: return Falha("acao_desconhecida", "Não existe a ação '" + acao + "'.");
         }
     }

@@ -14,13 +14,16 @@ namespace Streemu.Proto.Ui;
 /// </summary>
 sealed class FolhaDaConversa
 {
+    const int MexerAoChegarMs = 5_000;
+
     readonly Activity _tela;
     readonly Dialog _dialogo;
     readonly LinearLayout _lista;
     readonly ScrollView _rolagem;
     readonly CampoDeReagir _campo;
     readonly TextView _permitir, _vazio;
-    readonly Dictionary<int, (ConversaDeReacoes.Linha Linha, bool Calada, TextView Vista)> _linhas = [];
+    readonly Dictionary<int, (ConversaDeReacoes.Linha Linha, bool Calada, TextoComEmotes Vista)> _linhas = [];
+    VoltarDaGrade? _voltar;
     bool _fechada;
     bool _vaiRolar;
 
@@ -67,12 +70,22 @@ sealed class FolhaDaConversa
         folha.AddView(_rolagem, Tema.Lp(Tema.Cheio, 0, 1));
         _campo = new CampoDeReagir(tela, texto => Anfitriao.Ativo?.Responder(texto) ?? (Anfitriao.NoAr ? null : "A live acabou."));
         folha.AddView(_campo, Tema.Lp(Tema.Cheio, Tema.Ajusta));
+        // o Voltar fecha a grade dos emotes antes da folha; no Android 16 ele não chega como tecla
+        _campo.GradeMudou += LigarVoltarDaGrade;
+        _dialogo.KeyPress += (_, e) => e.Handled = e.KeyCode == Keycode.Back && e.Event?.Action == KeyEventActions.Up && _campo.FecharGrade();
         var margens = new Margens(m);
         folha.SetOnApplyWindowInsetsListener(margens);
         folha.ViewTreeObserver!.GlobalLayout += (_, _) => margens.MedirCoberto(folha);
         // girar o celular recria a tela, e o Android tira a janela da folha sem DismissEvent
         folha.ViewDetachedFromWindow += (_, _) => Soltar();
         _dialogo.SetContentView(folha);
+    }
+
+    void LigarVoltarDaGrade(bool aberta)
+    {
+        if (!OperatingSystem.IsAndroidVersionAtLeast(33)) return;
+        if (aberta) _dialogo.OnBackInvokedDispatcher.RegisterOnBackInvokedCallback(0, _voltar ??= new VoltarDaGrade(() => _campo.FecharGrade()));
+        else if (_voltar != null) _dialogo.OnBackInvokedDispatcher.UnregisterOnBackInvokedCallback(_voltar);
     }
 
     void Abrir()
@@ -87,7 +100,7 @@ sealed class FolhaDaConversa
         AvisoDeReacoes.Esconder(_tela);
         Anfitriao.ReacoesMudaram += AoMudar;
         _dialogo.DismissEvent += (_, _) => Soltar();
-        Redesenhar(rolar: true);
+        Redesenhar(rolar: true, abrindo: true);
         _dialogo.Show();
     }
 
@@ -116,13 +129,15 @@ sealed class FolhaDaConversa
         _rolagem.Post(() => { _vaiRolar = false; _rolagem.ScrollTo(0, _lista.Height); });
     }
 
-    void Redesenhar(bool rolar)
+    /// <param name="abrindo">As que já estavam ali ficam com os emotes parados; só as que chegam se mexem.</param>
+    void Redesenhar(bool rolar, bool abrindo = false)
     {
         if (Anfitriao.Ativo is not { } live) return;
         bool permitidas = PreferenciasDeReacoes.Permitidas;
         _permitir.Text = permitidas ? "Desligar" : "Ligar";
         _permitir.ContentDescription = permitidas ? "Desligar as mensagens da live" : "Ligar as mensagens da live";
         _campo.Visibility = permitidas ? ViewStates.Visible : ViewStates.Gone;
+        if (!permitidas) _campo.FecharGrade();
         var linhas = live.Conversa;
         _vazio.Text = !permitidas ? "Quem assiste não pode mandar mensagens." : live.PodemReagir == 0 ? "Ninguém assistindo pode mandar mensagem agora." : "Ninguém mandou nada ainda.";
         _vazio.Visibility = linhas.Count == 0 || !permitidas ? ViewStates.Visible : ViewStates.Gone;
@@ -134,16 +149,19 @@ sealed class FolhaDaConversa
             if (_linhas.TryGetValue(l.N, out var antes) && antes.Linha == l && antes.Calada == calada) continue;
             var vista = antes.Vista;
             if (vista == null) _lista.AddView(vista = NovaLinha(live, l.Mensagem));
-            vista.TextFormatted = CartaoDeReacao.Montar(l.Mensagem, l.Vezes, l.Mensagem.Eu ? Tema.DestaqueSuave : CartaoDeReacao.CorDaPessoa(l.Mensagem.De, Tema.Atual.Claro));
+            CartaoDeReacao.Escrever(vista, l.Mensagem, l.Vezes, l.Mensagem.Eu ? Tema.DestaqueSuave : CartaoDeReacao.CorDaPessoa(l.Mensagem.De, Tema.Atual.Claro));
+            // o leitor de tela não lê a imagem: a linha com emote leva o código na descrição
+            vista.Descricao = vista.Emotes == 0 ? null : $"{l.Mensagem.Nome}: {l.Mensagem.Texto}" + (l.Vezes > 1 ? $", {l.Vezes} vezes" : "");
+            if (!abrindo && (antes.Linha == null || antes.Linha.Vezes != l.Vezes)) vista.Mexer(MexerAoChegarMs);
             vista.Alpha = calada ? 0.5f : 1f;
             _linhas[l.N] = (l, calada, vista);
         }
         if (rolar) RolarAoFim();
     }
 
-    TextView NovaLinha(Anfitriao live, MensagemDeReacao m)
+    TextoComEmotes NovaLinha(Anfitriao live, MensagemDeReacao m)
     {
-        var t = Tema.Texto(_tela, "", 15);
+        var t = new TextoComEmotes(_tela, Tema.CorTexto);
         t.Gravity = GravityFlags.CenterVertical;
         t.SetPadding(Tema.Dp(_tela, 8), Tema.Dp(_tela, 6), Tema.Dp(_tela, 8), Tema.Dp(_tela, 6));
         if (m.Eu) return t;
@@ -157,6 +175,11 @@ sealed class FolhaDaConversa
                 [new AcaoDaFolha(calada ? Resource.Drawable.ic_som : Resource.Drawable.ic_sem_som, calada ? "Voltar a ouvir" : "Silenciar até a live acabar", () => live.Silenciar(m.De, !calada))]);
         };
         return t;
+    }
+
+    sealed class VoltarDaGrade(Action fechar) : Java.Lang.Object, Android.Window.IOnBackInvokedCallback
+    {
+        public void OnBackInvoked() => fechar();
     }
 
     /// <summary>A barra de gestos e o teclado embaixo da folha.</summary>

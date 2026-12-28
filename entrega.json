@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.45",
-  "versionCode": 46,
-  "notas": "- Não passa a foto para outra conta quando a troca acontece durante o envio\n- Manda a foto no formato que o servidor lê e roda os testes em Windows\n- Tira do celular a foto removida em outro aparelho\n- Só envia a foto do aparelho sozinho para conta que nunca teve foto\n- Passa o avatar do celular a usar a foto guardada na conta\n- Adiciona a foto da conta na rede: rotas, sincronia, cache e testes",
+  "versao": "0.1.46",
+  "versionCode": 47,
+  "notas": "- Protege o player de emote sem arte e numera as Novidades da 0.1.46\n- Mostra os emotes da Mumu nas reações da live\n- Adiciona a arte dos emotes da Mumu em WebP sem perda\n- Traz do Windows o reconhecimento dos emotes da Mumu nas reações",
   "obrigatoria": false,
-  "privado": "2f8489315923f5d69c1e17fffab91e9c53a6a507"
+  "privado": "a13d01b29a3d4737506fa684e2d7a4bfa9adf652"
 }

@@ -4,6 +4,9 @@ frases curtas, sem causa técnica e sem nome de pessoa (o arquivo vai para o rep
 PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última versão); quem lança renomeia a seção para a versão.
 -->
 
+## 0.1.46 — 2026-12-28
+- **Emotes da Mumu na live:** em **Reagir**, toque na carinha da Mumu e escolha um. Alguns se mexem. Também dá para usar no meio de uma mensagem.
+
 ## 0.1.45 — 2026-12-27
 - **Sua foto de perfil agora é da conta:** a mesma no celular, no computador e no navegador. Trocou ou removeu em um, muda nos outros. Seus amigos veem a foto maior e mais nítida.
 

@@ -44,6 +44,10 @@ sealed class CamadaDeReacoes : LinearLayout
 
     public int Quantas => _pilha.Itens.Count;
     public IEnumerable<string> TextosAVista => _pilha.Itens.Select(i => i.Mensagem.Texto);
+#if DEBUG && STREEMU_DEV
+    public int EmotesAVista => _cartoes.Sum(x => x.Cartao.Emotes);
+    public int QuadrosTrocados { get; private set; }
+#endif
 
     public void Acrescentar(MensagemDeReacao m)
     {
@@ -81,6 +85,9 @@ sealed class CamadaDeReacoes : LinearLayout
             if (cartao == null)
             {
                 cartao = new CartaoDeReacao(Context!, item.Mensagem);
+#if DEBUG && STREEMU_DEV
+                cartao.AoTrocarQuadro = () => QuadrosTrocados++;
+#endif
                 _cartoes.Add((item, cartao));
                 var lp = Tema.Lp(Tema.Ajusta, Tema.Ajusta);
                 lp.TopMargin = Tema.Dp(Context!, 6);
@@ -110,11 +117,11 @@ sealed class CamadaDeReacoes : LinearLayout
     }
 }
 
-/// <summary>Uma mensagem: pílula escura translúcida nos dois temas (atrás há um vídeo), a foto ou a inicial, o nome na cor da pessoa e o texto. Só emoji aparece grande.</summary>
+/// <summary>Uma mensagem: pílula escura translúcida nos dois temas (atrás há um vídeo), a foto ou a inicial, o nome na cor da pessoa e o texto com os emotes. Só emoji ou emote aparece grande.</summary>
 sealed class CartaoDeReacao : LinearLayout
 {
     readonly MensagemDeReacao _m;
-    readonly TextView _texto;
+    readonly TextoComEmotes _texto;
     readonly Color _cor;
     int _vezes;
 
@@ -129,7 +136,8 @@ sealed class CartaoDeReacao : LinearLayout
         foto.Mostrar(m.De, m.Nome, Sessao.Avatar(m.De));
         AddView(foto, Tema.Lp(Tema.Dp(c, 24), Tema.Dp(c, 24)));
         ImportantForAccessibility = ImportantForAccessibility.Yes;
-        _texto = Tema.Texto(c, "", 15, Color.Rgb(250, 247, 252));
+        _texto = new TextoComEmotes(c, Color.Rgb(250, 247, 252));
+        _texto.Mexer(porMs: null);   // sobre o vídeo, enquanto estiver à vista
         _texto.ImportantForAccessibility = ImportantForAccessibility.No;
         _texto.SetPadding(Tema.Dp(c, 9), 0, 0, 0);
         _texto.SetMaxWidth(Math.Min(Tema.Dp(c, 340), (int)(c.Resources!.DisplayMetrics!.WidthPixels * 0.72)));
@@ -142,8 +150,13 @@ sealed class CartaoDeReacao : LinearLayout
     {
         if (_vezes == vezes) return;
         _vezes = vezes;
-        _texto.TextFormatted = Montar(_m, vezes, _cor);
+        Escrever(_texto, _m, vezes, _cor);
     }
+
+#if DEBUG && STREEMU_DEV
+    public int Emotes => _texto.Emotes;
+    public System.Action? AoTrocarQuadro { set => _texto.AoTrocarQuadro = value; }
+#endif
 
     // a descrição vai só no nó, e o texto sai da árvore: mudar qualquer um dos dois faz o TalkBack falar cada ×N quando o foco está no vídeo
     public override void OnInitializeAccessibilityNodeInfo(AccessibilityNodeInfo? info)
@@ -152,12 +165,14 @@ sealed class CartaoDeReacao : LinearLayout
         if (info != null) info.ContentDescription = $"{_m.Nome}: {_m.Texto}" + (_vezes > 1 ? $", {_vezes} vezes" : "");
     }
 
-    /// <summary>Nome na cor da pessoa, o texto e o ×N. As marcas isolam a direção: um nome em árabe não inverte a mensagem ao lado.</summary>
-    public static SpannableString Montar(MensagemDeReacao m, int vezes, Color cor)
+    /// <summary>Nome na cor da pessoa, o texto (o código de cada emote vira imagem) e o ×N. As marcas isolam a direção: um nome em árabe não inverte a mensagem ao lado.</summary>
+    public static void Escrever(TextoComEmotes onde, MensagemDeReacao m, int vezes, Color cor)
     {
-        string nome = $"\u2068{m.Nome}\u2069  ", vez = vezes > 1 ? $"  ×{vezes}" : "";
-        var s = new SpannableString(nome + m.Texto + vez);
-        int fimDoTexto = nome.Length + m.Texto.Length;
+        var pedacos = Reacoes.Partir(m.Texto);
+        // um caractere só no lugar de cada código: com reticências, o Android não parte a imagem ao meio
+        string nome = $"\u2068{m.Nome}\u2069  ", corpo = string.Concat(pedacos.Select(p => p.Emote == null ? p.Texto : "\uFFFC")), vez = vezes > 1 ? $"  ×{vezes}" : "";
+        var s = new SpannableString(nome + corpo + vez);
+        int fimDoTexto = nome.Length + corpo.Length;
         void Pintar(int de, int ate)
         {
             s.SetSpan(new ForegroundColorSpan(cor), de, ate, SpanTypes.ExclusiveExclusive);
@@ -165,8 +180,18 @@ sealed class CartaoDeReacao : LinearLayout
         }
         Pintar(0, nome.Length);
         if (vez.Length > 0) Pintar(fimDoTexto, s.Length());
-        if (Reacoes.SoEmoji(m.Texto)) s.SetSpan(new RelativeSizeSpan(2f), nome.Length, fimDoTexto, SpanTypes.ExclusiveExclusive);
-        return s;
+        bool grande = Reacoes.SoEmoji(m.Texto);
+        if (grande) s.SetSpan(new RelativeSizeSpan(2f), nome.Length, fimDoTexto, SpanTypes.ExclusiveExclusive);
+        onde.Esvaziar();
+        int lado = Tema.Dp(onde.Context!, grande ? 56 : 28), i = nome.Length;
+        foreach (var p in pedacos)
+        {
+            if (p.Emote is not { } id) { i += p.Texto.Length; continue; }
+            s.SetSpan(onde.Emote(id, lado), i, i + 1, SpanTypes.ExclusiveExclusive);
+            i++;
+        }
+        onde.TextFormatted = s;
+        onde.Ligar();
     }
 
     static readonly int[] NoEscuro = [0xFFB3C7, 0xFFD08A, 0xF4E48B, 0xB9E88F, 0x8FE6C4, 0x8FD9F5, 0xA9C1FF, 0xD9B6FF];
