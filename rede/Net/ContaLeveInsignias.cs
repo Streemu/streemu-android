@@ -28,6 +28,10 @@ public sealed record FicharioDaConta(
     public AtelieDaConta? Atelie { get; init; }
     /// <summary>O acabamento (1 a 3) que um amigo veste em cada insígnia (<c>acabamentos</c> do fichário dele).</summary>
     public IReadOnlyDictionary<string, int> Acabamentos { get; init; } = new Dictionary<string, int>();
+    /// <summary>Quantas vezes a própria conta ganhou cada insígnia (<c>copias</c>); só o fichário próprio.</summary>
+    public IReadOnlyDictionary<string, int> Copias { get; init; } = new Dictionary<string, int>();
+    /// <summary>Quando a própria conta ganhou cada insígnia (<c>desde</c>, ISO 8601); só o fichário próprio.</summary>
+    public IReadOnlyDictionary<string, DateTimeOffset> Desde { get; init; } = new Dictionary<string, DateTimeOffset>();
 
     /// <summary>O acabamento (0 a 3) com que esta conta mostra a insígnia: o em uso no Ateliê (a própria) ou o que veio no fichário do amigo.</summary>
     public int AcabamentoDe(string id) => Atelie != null ? (Atelie.Cartas.TryGetValue(id, out var c) ? c.EmUso : 0) : Acabamentos.GetValueOrDefault(id);
@@ -78,8 +82,16 @@ public sealed record FicharioDaConta(
         if (j["acabamentos"] is JsonObject ac)
             foreach (var (id, no) in ac.Take(500))
                 if (JsonSeguro.Inteiro(no) is >= 1 and <= 3 and var grau) acabamentos[id] = (int)grau;
+        var copias = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (j["copias"] is JsonObject cp)
+            foreach (var (id, no) in cp.Take(500))
+                if (JsonSeguro.Inteiro(no) is >= 0 and <= 99999 and var q) copias[id] = (int)q;
+        var desde = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+        if (j["desde"] is JsonObject de)
+            foreach (var (id, no) in de.Take(500))
+                if (JsonSeguro.Texto(no) is { Length: <= 40 } t && DateTimeOffset.TryParse(t, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var quando)) desde[id] = quando;
         return new FicharioDaConta(ids, emUso != null && ids.Contains(emUso) ? emUso : null, nivelConta, ProgressoDeNivel.DoJson(j), fracao, niveis, bilhetes, liberada, esconder)
-        { Novas = novas, Destaque = destaque, Molduras = molduras, Visual = visual, Cor = Curto(j["cor"], 40), Atelie = AtelieDaConta.DoJson(j["atelie"]), Acabamentos = acabamentos };
+        { Novas = novas, Destaque = destaque, Molduras = molduras, Visual = visual, Cor = Curto(j["cor"], 40), Atelie = AtelieDaConta.DoJson(j["atelie"]), Acabamentos = acabamentos, Copias = copias, Desde = desde };
     }
 
     // o valor de um enfeite que este app ainda não conhece é guardado como veio: ao salvar o fichário ele volta igual, sem apagar o que a pessoa escolheu no PC
@@ -103,6 +115,8 @@ public sealed record FicharioDaConta(
         j["molduras"] = new JsonObject(Molduras.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(p.Value))));
         if (Visual != null) j["visual"] = new JsonObject { ["tipo"] = Visual.Tipo, ["cor"] = Visual.Cor, ["nome"] = Visual.Nome, ["bolso"] = Visual.Bolso, ["pingente"] = Visual.Pingente, ["fonte"] = Visual.Fonte };
         if (Cor != null) j["cor"] = Cor;
+        if (Copias.Count > 0) j["copias"] = new JsonObject(Copias.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(p.Value))));
+        if (Desde.Count > 0) j["desde"] = new JsonObject(Desde.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)JsonValue.Create(p.Value.UtcDateTime.ToString("o", System.Globalization.CultureInfo.InvariantCulture)))));
         if (Xp != null) j["xp_conta"] = new JsonObject { ["atual"] = Xp.Atual, ["proximo"] = Xp.Proximo, ["total"] = Xp.Total };
         return j;
     }
@@ -118,7 +132,26 @@ public sealed record FicharioDaConta(
 }
 
 /// <summary>O tipo (capa), a cor, o nome e, do Ateliê, o bolso, o pingente e a fonte da etiqueta do fichário (campos nulos = padrão). Os ids são os do servidor; as cores reais ficam no app.</summary>
-public sealed record VisualDoFichario(string? Tipo, string? Cor, string? Nome, string? Bolso = null, string? Pingente = null, string? Fonte = null);
+public sealed record VisualDoFichario(string? Tipo, string? Cor, string? Nome, string? Bolso = null, string? Pingente = null, string? Fonte = null)
+{
+    /// <summary>
+    /// O que gravar quando a tela manda o visual inteiro: do <paramref name="pedido"/> só o que difere do <paramref name="mostrado"/>; o resto fica como está <paramref name="agora"/> na conta.
+    /// O tipo, a cor e o nome o servidor troca sempre; os enfeites ausentes ele mantém, então só vão os que mudaram.
+    /// </summary>
+    public static (string? Tipo, string? Cor, string? Nome, IReadOnlyDictionary<string, string?> Enfeites) SoOQueMudou(VisualDoFichario? mostrado, VisualDoFichario pedido, VisualDoFichario? agora)
+    {
+        static bool Mudou(string lugar, string? antes, string? novo)
+        {
+            string? SemPadrao(string? v) => EnfeitesConhecidos.EhPadrao(lugar, v) ? null : v;
+            return SemPadrao(antes) != SemPadrao(novo);
+        }
+        var enfeites = new Dictionary<string, string?>();
+        if (Mudou("bolso", mostrado?.Bolso, pedido.Bolso)) enfeites["bolso"] = pedido.Bolso;
+        if (Mudou("pingente", mostrado?.Pingente, pedido.Pingente)) enfeites["pingente"] = pedido.Pingente;
+        if (Mudou("fonte", mostrado?.Fonte, pedido.Fonte)) enfeites["fonte"] = pedido.Fonte;
+        return (Mudou("capa", mostrado?.Tipo, pedido.Tipo) ? pedido.Tipo : agora?.Tipo, mostrado?.Cor != pedido.Cor ? pedido.Cor : agora?.Cor, mostrado?.Nome != pedido.Nome ? pedido.Nome : agora?.Nome, enfeites);
+    }
+}
 
 public sealed partial class ContaLeve
 {
@@ -170,6 +203,18 @@ public sealed partial class ContaLeve
             });
         }
         catch (Exception e) { Log.Info("[insignias] escolher: " + e.GetType().Name); return (false, TextoGenerico); }
+    }
+
+    /// <summary>"Nenhuma": esconde a insígnia dos amigos sem tirar a escolha (<c>{esconder:true}</c>, como o Windows). Ok ou a frase para mostrar.</summary>
+    public async Task<(bool Ok, string? Texto)> EsconderInsigniaAsync()
+    {
+        try
+        {
+            var (st, j, texto) = await ChamarComTokenAsync(HttpMethod.Post, "/conta/insignia", new JsonObject { ["esconder"] = true });
+            if (texto != null) return (false, texto);
+            return st == HttpStatusCode.OK && j?["erro"] == null ? (true, null) : (false, FraseDeInsignia(j));
+        }
+        catch (Exception e) { Log.Info("[insignias] esconder: " + e.GetType().Name); return (false, TextoGenerico); }
     }
 
     static bool IdDeInsignia(string? id) => id is { Length: > 0 and <= 40 } && id.All(ch => char.IsAsciiLetterLower(ch) || char.IsAsciiDigit(ch) || ch == '-');

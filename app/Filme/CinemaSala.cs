@@ -48,10 +48,13 @@ static class CinemaSala
         return false;
     }
 
-    /// <summary>As sessões de agora, a mais nova primeiro.</summary>
+    /// <summary>As sessões de agora de quem está no grupo aberto, a mais nova primeiro (o anúncio pode ter chegado por qualquer sala).</summary>
     public static IReadOnlyList<JsonObject> Anuncios()
     {
-        lock (Gate) return Abertos.Values.OrderByDescending(v => v.Visto).Select(v => v.Msg).ToList();
+        var aberta = Sessao.Sala;
+        List<JsonObject> todos;
+        lock (Gate) todos = Abertos.Values.OrderByDescending(v => v.Visto).Select(v => v.Msg).ToList();
+        return todos.Where(m => aberta?.Find(JsonSeguro.Texto(m["de"]) ?? "") != null).ToList();
     }
 
     public static JsonObject? De(string anfitriao)
@@ -59,7 +62,7 @@ static class CinemaSala
         lock (Gate) return Abertos.TryGetValue(anfitriao, out var a) ? a.Msg : null;
     }
 
-    /// <summary>A sala trocou (outro grupo, saiu da conta): nenhuma sessão do grupo antigo vale.</summary>
+    /// <summary>As salas fecharam (saiu da conta, atualização obrigatória): nenhuma sessão vale.</summary>
     public static void Zerar()
     {
         lock (Gate) Abertos.Clear();

@@ -17,8 +17,7 @@ static partial class Telas
     {
         var col = Tema.Coluna(c);
         int m = Margem(c);
-        col.SetPadding(m, 0, m, m);
-        col.AddView(TituloDaTela(c, "Cinema"));
+        col.SetPadding(m, Tema.Dp(c, 8), m, m);
         var sala = Sessao.Sala;
         if (sala is not { Connected: true } && sala?.Members.Count is null or 0)
         {

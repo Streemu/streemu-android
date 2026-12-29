@@ -64,8 +64,11 @@ public sealed class AcompanharAmigos
     /// <summary>Para de esperar este amigo agora (botão "Parar de esperar", "Sair" depois da entrada automática, ou eu mesmo fechei a live dele). A marca continua: a próxima live que ele fechar volta a esperar.</summary>
     public void Parar(string amigoId) => _situacoes.Remove(amigoId);
 
-    /// <summary>Olha a sala. <paramref name="possoEntrar"/>: não estou assistindo outra live nem jogando em tela cheia.</summary>
-    public IReadOnlyList<AcaoAcompanhar> Atualizar(IEnumerable<AmigoVisto> amigos, bool possoEntrar)
+    /// <summary>
+    /// Olha a sala. <paramref name="possoEntrar"/>: não estou assistindo outra live nem jogando em tela cheia. <paramref name="incerto"/>: não dá para saber
+    /// deste amigo agora (a sala do grupo dele caiu); fora da lista, ele fica como estava em vez de parecer que fechou a live.
+    /// </summary>
+    public IReadOnlyList<AcaoAcompanhar> Atualizar(IEnumerable<AmigoVisto> amigos, bool possoEntrar, Func<string, bool>? incerto = null)
     {
         var agora = _agora();
         EsquecerQuemSaiuDaLista();
@@ -73,7 +76,9 @@ public sealed class AcompanharAmigos
         var acoes = new List<AcaoAcompanhar>();
         foreach (var id in _acompanhados.Keys)
         {
-            var visto = vistos.TryGetValue(id, out var v) ? v : new AmigoVisto(id, false, false);
+            bool naLista = vistos.TryGetValue(id, out var v);
+            if (!naLista && incerto?.Invoke(id) == true) continue;
+            var visto = naLista ? v : new AmigoVisto(id, false, false);
             bool livre = possoEntrar && agora - _ultimaEntrada >= FolgaSemAssistir;
             var acao = Avancar(SituacaoDe(id), visto, livre, agora);
             if (acao is null) continue;

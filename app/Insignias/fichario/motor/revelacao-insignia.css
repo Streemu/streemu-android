@@ -1,0 +1,34 @@
+/* A insígnia de costas e a frente pré-montada de uma revelação (spec 042, seções 14 e 15.5), usadas pela janela de revelação (revelacao.css) e pelo fichário (fichario.css).
+   O verso e a frente moram dentro de um elemento com a classe "rc"; tudo aqui é escopado nela para não bater com os bolsos do fichário (que também têm um ".verso"). */
+.rc{position:relative;perspective:1200px;aspect-ratio:1000/1400}
+.rc .verso{position:absolute;inset:0;border-radius:16px;cursor:pointer;touch-action:none;
+  --p:0;--brilho:0;--tremor:0;--ceu:0;--cor:#fff;--ceu-img:none;
+  transform:rotateY(0deg) rotateZ(calc(var(--p) * -2deg)) translateX(calc(var(--tremor) * var(--tx,0px)));
+  transition:transform .45s cubic-bezier(.3,.7,.3,1);will-change:transform}
+/* A antecipação muda as variáveis a cada quadro: tudo que depende delas é só opacidade ou transform (fica na GPU). Sombra com desfoque, borda e gradiente
+   animados redesenhavam a insígnia inteira a cada quadro e a animação engasgava (2026-12-02). O desenho é fixo e só a opacidade sobe. */
+.rc .verso:focus-visible{outline:2px solid #b79cff;outline-offset:4px}
+.rc .verso.segurando{transition:none}
+/* o "céu" da insígnia vazando pela borda do verso: só a única tem (a escada de dicas da seção 14.2) */
+.rc .verso .ceu{position:absolute;inset:-8px;border-radius:22px;background-image:var(--ceu-img);background-position:center;background-size:cover;filter:saturate(1.4) brightness(1.3);will-change:opacity;
+  /* --ceu-min (revelacao.js) é 0,004 quando há céu: a camada sai da opacidade 0 antes do clique e a imagem grande com filter é rasterizada com a insígnia parada (spec 042, 15.5) */
+  opacity:max(var(--ceu),var(--ceu-min,0))}
+.rc .verso .halo{position:absolute;inset:0;border-radius:16px;border:2px solid var(--cor);box-sizing:border-box;
+  box-shadow:0 0 46px 6px color-mix(in srgb,var(--cor) 80%,transparent);opacity:var(--brilho);will-change:opacity;z-index:2;pointer-events:none}
+.rc .verso .face{position:absolute;inset:0;border-radius:16px;overflow:hidden;
+  background:radial-gradient(circle at 50% 40%,#3b2a6b,#1a1430 70%);border:2px solid #4a3c78}
+.rc .verso .face::before{content:"";position:absolute;inset:0;background:url(verso-mumu.png) center 42%/58% no-repeat;opacity:.13;filter:grayscale(1)}
+.rc .verso .face::after{content:"Streemu";position:absolute;bottom:26px;width:100%;text-align:center;letter-spacing:.3em;font-size:13px;opacity:.45}
+.rc .verso .luz{position:absolute;inset:0;border-radius:16px;pointer-events:none;overflow:hidden;z-index:3;
+  box-shadow:inset 0 0 40px rgba(255,255,255,.25);opacity:var(--p);will-change:opacity}
+/* o reflexo atravessa a insígnia por transform: de -25% a 125% da largura enquanto --p vai de 0 a 1 */
+.rc .verso .luz::before{content:"";position:absolute;top:0;bottom:0;left:-150%;width:250%;
+  background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.35) 50%,transparent 70%);
+  transform:translateX(calc(var(--p) * 60%));will-change:transform}
+.rc .verso.virando{transform:rotateY(90deg) scale(1.04);transition:transform .22s ease-in}
+.rc .frente{position:absolute;inset:0;display:none}
+.rc .frente.on,.rc .frente.prep{display:block}
+/* a frente pré-montada espera atrás do verso (revelacao.js, premontar): quase transparente (o navegador a pinta e sobe as texturas com a insígnia parada), sem roubar clique e com os
+   efeitos contínuos em pausa; só começam quando a classe sai e o abrir() roda */
+.rc .frente.prep{opacity:.01;pointer-events:none;z-index:-1}
+.rc .frente.prep .mc-cena,.rc .frente.prep .mc-cena *{animation-play-state:paused!important}

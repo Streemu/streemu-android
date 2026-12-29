@@ -92,7 +92,8 @@ static class FicharioDoApp
     static string? BaseDaArte() => null;
 #endif
 
-    static int _noAtelie, _versaoDoAtelie;
+    internal const string ContaMudou = "A conta mudou. Abra o fichário de novo.";
+    static int _noAtelie, _versaoDoAtelie, _versaoDaEscolha;
     static string? _lidoDe; // a conta cujo fichário já veio do servidor nesta execução (o do disco pode não ter o que foi escolhido no PC)
     static DateTime _lidoEm = DateTime.MinValue;
     static readonly TimeSpan VidaDoVisual = TimeSpan.FromSeconds(30); // mais velho que isto, relê antes de gravar por cima
@@ -127,7 +128,7 @@ static class FicharioDoApp
             {
                 var contaDoPedido = Sessao.Conta.ContaId; // a conta pode trocar durante o pedido: a resposta de uma não vale para outra
                 var catalogo = await _arte.AtualizarCatalogoAsync();
-                int versao = Volatile.Read(ref _versaoDoAtelie);
+                int versao = Volatile.Read(ref _versaoDoAtelie), versaoDaEscolha = Volatile.Read(ref _versaoDaEscolha);
                 var novo = await Sessao.Conta.FicharioAsync(null, catalogo?.Ids);
                 _ultimaDaConta = DateTime.UtcNow;
                 if (novo == null) _falhouEm = DateTime.UtcNow;
@@ -135,13 +136,17 @@ static class FicharioDoApp
                 else
                 {
                     var antes = Retrato(Meu);
-                    // uma escolha feita enquanto a consulta viajava vale mais que a resposta, que é de antes dela
-                    if (versao != Volatile.Read(ref _versaoDoAtelie) && Meu is { } agora) novo = novo with { Atelie = agora.Atelie, Visual = agora.Visual };
                     _falhouEm = DateTime.MinValue;
                     _bilheteDe = DateTime.UtcNow;
                     // a vista que o servidor ainda não soube (rede caiu no meio) não volta a ser nova
                     if (!_vistas.IsEmpty) novo = novo with { Novas = novo.Novas.Where(n => !_vistas.ContainsKey(n)).ToList() };
-                    lock (_travaMeu) { _meu = novo; _donoDoMeu = contaDoPedido; }
+                    lock (_travaMeu) // conferir e trocar juntos: a escolha que cair no meio espera e entra por cima (Alterar)
+                    {
+                        // uma escolha feita enquanto a consulta viajava vale mais que a resposta, que é de antes dela
+                        if (versao != Volatile.Read(ref _versaoDoAtelie) && Meu is { } agora) novo = novo with { Atelie = agora.Atelie, Visual = agora.Visual };
+                        novo = ComAsEscolhas(novo, versaoDaEscolha);
+                        _meu = novo; _donoDoMeu = contaDoPedido;
+                    }
                     _lidoDe = contaDoPedido; _lidoEm = DateTime.UtcNow;
                     var depois = Retrato(novo);
                     // só avisa se algo novo chegou (ou se a tela pediu para redesenhar com bilhetes novos e a consulta deu certo)
@@ -156,7 +161,7 @@ static class FicharioDoApp
             finally
             {
                 Interlocked.Exchange(ref _ocupado, 0);
-                if (mudou) Sessao.Avisar();
+                if (mudou || Meu == null || _arte?.Catalogo == null) Sessao.Avisar();   // sem nada para mostrar, a tela ainda espera saber que a leitura acabou
                 if (novas is { Count: > 0 }) AoTerNovas?.Invoke(novas);
             }
         });
@@ -171,17 +176,22 @@ static class FicharioDoApp
         try
         {
             var dono = Sessao.Conta.ContaId;
+            int versaoDaEscolha = Volatile.Read(ref _versaoDaEscolha);
             var novo = await Sessao.Conta.FicharioAsync(null, _arte?.Catalogo?.Ids);
             if (novo == null || dono == null || dono != Sessao.Conta.ContaId) return false;
             if (!_vistas.IsEmpty) novo = novo with { Novas = novo.Novas.Where(n => !_vistas.ContainsKey(n)).ToList() };
             Interlocked.Increment(ref _versaoDoAtelie);
-            lock (_travaMeu) { _meu = novo; _donoDoMeu = dono; }
+            lock (_travaMeu) { _meu = ComAsEscolhas(novo, versaoDaEscolha); _donoDoMeu = dono; }
             _lidoDe = dono; _lidoEm = DateTime.UtcNow;
             Guardar();
             return true;
         }
         catch (Exception e) { LogApp.Info("[insignias] reler: " + e.GetType().Name); return false; }
     }
+
+    /// <summary>A insígnia em uso, o destaque e a moldura escolhidos enquanto a leitura viajava (a <paramref name="versao"/> é a de antes do pedido) valem mais que a resposta, que é de antes deles.</summary>
+    static FicharioDaConta ComAsEscolhas(FicharioDaConta lido, int versao)
+        => versao != Volatile.Read(ref _versaoDaEscolha) && Meu is { } m ? lido with { EmUso = m.EmUso, Esconder = m.Esconder, Destaque = m.Destaque, Molduras = m.Molduras } : lido;
 
     // ------------------------------------------------------------------ o Ateliê (spec 057)
 
@@ -229,6 +239,8 @@ static class FicharioDoApp
         finally { Interlocked.Exchange(ref _noAtelie, 0); Sessao.Avisar(); }
     }
 
+    public static Task<string?> EnfeitarNomeAsync(EstiloDoNome nome) => NoAtelieAsync(() => Sessao.Conta.EnfeitarNomeAsync(nome));
+
     static readonly HashSet<string> _enfeitesEnviados = new(StringComparer.Ordinal); // só a thread da tela mexe
 
     /// <summary>A pessoa viu estes enfeites novos: avisa o servidor, sem esperar e sem aviso de erro (se falhar, a próxima abertura tenta de novo).</summary>
@@ -246,6 +258,49 @@ static class FicharioDoApp
                 Alterar(m => m.Atelie is { } a ? m with { Atelie = a with { Novos = a.Novos.Where(n => !novos.Contains(n)).ToList() } } : m);
         }
         catch (Exception e) { LogApp.Info("[atelie] vistos: " + e.GetType().Name); }
+    }
+
+    /// <summary>
+    /// Grava o fichário como a tela manda (a página do PC ou a caixa nativa): ela diz sempre todos os campos, mas só vale o que mudou em relação ao <paramref name="mostrado"/>, o que ela mostrava.
+    /// Leitura velha é refeita antes, como em <see cref="VestirAsync"/>: senão trocar o nome aqui desfaria a cor trocada no PC. Nulo se deu certo, ou a frase. Um pedido por vez, junto com os do Ateliê.
+    /// </summary>
+    public static async Task<string?> DefinirVisualAsync(VisualDoFichario v, VisualDoFichario? mostrado)
+    {
+        if (Interlocked.Exchange(ref _noAtelie, 1) == 1) return "Ainda salvando a escolha anterior. Tente de novo em instantes.";
+        try
+        {
+            var dono = Sessao.Conta.ContaId;
+            if ((_lidoDe == null || _lidoDe != dono || DateTime.UtcNow - _lidoEm > VidaDoVisual) && !await RelerAsync())
+                return dono != Sessao.Conta.ContaId ? ContaMudou : "Não deu para conferir o seu fichário. Confira a internet e tente de novo.";
+            if (dono != Sessao.Conta.ContaId) return ContaMudou;
+            var (tipo, cor, nome, enfeites) = VisualDoFichario.SoOQueMudou(mostrado, v, Meu?.Visual);
+            var erro = await GravarVisualAsync(tipo, cor, nome, enfeites);
+            return erro is { Length: 0 } ? ContaMudou : erro;
+        }
+        finally { Interlocked.Exchange(ref _noAtelie, 0); Sessao.Avisar(); }
+    }
+
+    /// <summary>A pessoa escondeu a insígnia do nome (o servidor já confirmou): marca já, sem esperar a próxima consulta.</summary>
+    public static void Esconder()
+    {
+        Interlocked.Increment(ref _versaoDaEscolha);
+        Alterar(m => m with { Esconder = true }); Guardar();
+        Sessao.Avisar();
+        AtualizarMeu(forcar: true);
+    }
+
+    /// <summary>A miniatura do catálogo em bytes (WebP), do disco ou baixada. Chamar fora da thread da tela. Nulo em qualquer falha.</summary>
+    public static async Task<byte[]?> MiniaturaAsync(string id, string? conta)
+    {
+        if (_arte == null || Da(id) is not { MiniaturaSha: not null } insignia) return null;
+        try
+        {
+            var caminho = _arte.MiniaturaGuardada(insignia);
+            if (caminho == null && !ServicoTransmissao.AoVivo)
+                caminho = await _arte.MiniaturaAsync(insignia, Meu?.Bilhetes.GetValueOrDefault(id) ?? (conta != null && conta == AmigoId ? Amigo?.Bilhetes.GetValueOrDefault(id) : null));
+            return caminho == null ? null : await File.ReadAllBytesAsync(caminho);
+        }
+        catch (Exception e) { LogApp.Info("[insignias] miniatura da pagina: " + e.GetType().Name); return null; }
     }
 
     // ------------------------------------------------------------------ revelação das insígnias novas e escolhas do fichário
@@ -320,8 +375,11 @@ static class FicharioDoApp
     /// <summary>Grava o destaque no servidor. Devolve a frase de erro, ou nulo se deu certo (o fichário já mostra o novo destaque).</summary>
     public static async Task<string?> DefinirDestaqueAsync(IReadOnlyList<string> ids)
     {
+        var conta = Sessao.Conta.ContaId;
         var (ok, texto, guardado) = await Sessao.Conta.DefinirDestaqueAsync(ids);
+        if (conta != Sessao.Conta.ContaId) return ContaMudou;
         if (!ok) return texto ?? "Não deu certo. Tente de novo.";
+        Interlocked.Increment(ref _versaoDaEscolha);
         Alterar(m => m with { Destaque = guardado ?? ids }); Guardar();
         Sessao.Avisar();
         return null;
@@ -330,8 +388,11 @@ static class FicharioDoApp
     /// <summary>Escolhe a moldura de uma insígnia (nulo = acompanha o nível). Devolve a frase de erro, ou nulo se deu certo.</summary>
     public static async Task<string?> DefinirMolduraAsync(string id, int? moldura)
     {
+        var conta = Sessao.Conta.ContaId;
         var (ok, texto) = await Sessao.Conta.DefinirMolduraAsync(id, moldura);
+        if (conta != Sessao.Conta.ContaId) return ContaMudou;
         if (!ok) return texto ?? "Não deu certo. Tente de novo.";
+        Interlocked.Increment(ref _versaoDaEscolha);
         Alterar(m =>
         {
             var molduras = new Dictionary<string, int>(m.Molduras);
@@ -340,14 +401,6 @@ static class FicharioDoApp
         });
         Guardar();
         return null;
-    }
-
-    /// <summary>Grava o tipo, a cor e o nome do fichário. Devolve a frase de erro, ou nulo se deu certo. Um pedido por vez, junto com os do Ateliê: dois ao mesmo tempo se desfariam.</summary>
-    public static async Task<string?> DefinirVisualAsync(string? tipo, string? cor, string? nome)
-    {
-        if (Interlocked.Exchange(ref _noAtelie, 1) == 1) return "Ainda salvando a escolha anterior. Tente de novo em instantes.";
-        try { return await GravarVisualAsync(tipo, cor, nome) is { } erro ? (erro.Length > 0 ? erro : "A conta mudou. Abra o fichário de novo.") : null; }
-        finally { Interlocked.Exchange(ref _noAtelie, 0); Sessao.Avisar(); }
     }
 
     /// <summary>
@@ -403,7 +456,8 @@ static class FicharioDoApp
     /// <summary>Marca já a insígnia que a pessoa acabou de escolher (o servidor confirmou), sem esperar a próxima consulta.</summary>
     public static void DefinirEmUso(string? id)
     {
-        Alterar(m => m with { EmUso = id }); Guardar();
+        Interlocked.Increment(ref _versaoDaEscolha);
+        Alterar(m => m with { EmUso = id, Esconder = id == null && m.Esconder }); Guardar();   // escolher uma volta a mostrá-la no nome
         Sessao.Avisar();
         AtualizarMeu(forcar: true);
     }
@@ -739,9 +793,9 @@ static class FicharioDoApp
     /// Troca a miniatura da carta grande pela carta parada em alta COM moldura (<see cref="MolduraParada"/>), montada do pacote da insígnia sem o motor de efeitos do PC, no tamanho em que aparece
     /// (480, 720 ou 1080 px de largura, cada camada decodificada com inSampleSize). O resultado vai para o disco (poucas cartas, as mais recentes) e a próxima abertura é instantânea. A arte sem moldura só entra se o
     /// pacote não traz moldura. Só baixa o pacote (até 4 MB) fora de transmissão e uma carta por vez; sem <paramref name="baixar"/> ou com live, só vale o que já está no disco (a regra: <see cref="EscolhaDaArteGrande"/>).
-    /// Qualquer falha deixa o que está na tela. Devolve na hora, sem esperar.
+    /// Qualquer falha deixa o que está na tela. Devolve na hora, sem esperar. <paramref name="aoAparecer"/> roda na thread da tela quando a imagem em alta entra (a revelação a mostra em fade).
     /// </summary>
-    public static void MostrarGrande(ImageView vista, string id, FicharioDaConta dono, int larguraPx, bool baixar = true, string? conta = null)
+    public static void MostrarGrande(ImageView vista, string id, FicharioDaConta dono, int larguraPx, bool baixar = true, string? conta = null, Action? aoAparecer = null)
     {
         if (_arte == null || _app == null || Da(id) is not { PacoteSha: { } sha }) return;
         if (vista.Tag?.ToString() == "g:" + sha) return; // já está com a imagem em alta: nada a decodificar de novo
@@ -799,6 +853,7 @@ static class FicharioDoApp
                     if (!vista.IsAttachedToWindow || (tag != etiqueta && tag?.StartsWith("m:" + sha + ":", StringComparison.Ordinal) != true)) return; // a caixa fechou ou o ImageView é de outra carta
                     vista.Tag = new Java.Lang.String("g:" + sha); // a decodificação da miniatura que ainda estiver a caminho não pode vir por cima
                     vista.SetImageBitmap(pronto);
+                    aoAparecer?.Invoke();
                 });
             }
             catch (Exception e) { LogApp.Info("[insignias] arte grande: " + e.GetType().Name); }

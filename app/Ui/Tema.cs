@@ -1,3 +1,4 @@
+using Android.Animation;
 using Android.Content;
 using Android.Content.Res;
 using Android.Graphics;
@@ -10,11 +11,14 @@ using Android.Widget;
 namespace Streemu.Proto.Ui;
 
 /// <summary>
-/// A identidade do Streemu no celular: as cores dos temas escuro e claro do app Windows (DESIGN.md / Util/ThemePalette.cs; ver <see cref="Paleta"/>), em dp e com toque de
+/// A identidade do Streemu no celular: as cores dos temas escuro e claro do app Windows (<c>web/src/tokens.css</c>; ver <see cref="Paleta"/>), em dp e com toque de
 /// celular (ripple, alvos de 48 dp, cantos maiores). Sem biblioteca Material: só componentes do Android, para o app ficar leve e abrir rápido.
 /// </summary>
 static class Tema
 {
+    /// <summary>Os cantos (dp): cartão, botão e campo, peça pequena.</summary>
+    public const float RaioCartao = 20, RaioBotao = 14, RaioPeca = 10;
+
     public static Paleta Atual => Paleta.Atual;
     /// <summary>A paleta escura fixa: o player e o filme ficam sobre vídeo e não mudam de tema.</summary>
     public static Paleta Escuro => Paleta.Escura;
@@ -24,6 +28,7 @@ static class Tema
     public static Color Campo => Atual.Campo;
     public static Color Barra => Atual.Barra;                  // barras de navegação
     public static Color Borda => Atual.Borda;
+    public static Color BordaForte => Atual.BordaForte;        // a de um controle
     public static Color Fio => Atual.Fio;
     public static Color CorTexto => Atual.CorTexto;
     public static Color TextoApagado => Atual.TextoApagado;
@@ -33,8 +38,10 @@ static class Tema
     public static Color Neutro => Atual.Neutro;
     public static Color Ok => Atual.Ok;
     public static Color Aviso => Atual.Aviso;
-    public static Color Erro => Atual.Erro;
-    public static Color AoVivo => Atual.AoVivo;                // selo LIVE (o mesmo vermelho do app no PC)
+    public static Color Erro => Atual.Erro;                    // texto de erro e de "ao vivo"
+    public static Color AoVivo => Atual.AoVivo;                // fundo do selo AO VIVO, anel e ponto
+    public static Color SeloFundo => Atual.SeloFundo;
+    public static Color SeloTexto => Atual.SeloTexto;
 
     /// <summary>Lê a escolha do tema e a deixa valendo. Chamar no começo do OnCreate da tela principal, antes de montar qualquer coisa.</summary>
     public static void Aplicar(Context c) => Paleta.Atual = PreferenciaDeTema.EhClaro(c) ? Paleta.Clara : Paleta.Escura;
@@ -70,7 +77,7 @@ static class Tema
         return v;
     }
 
-    /// <summary>Botão de ação principal (destaque) ou secundário (neutro): 52 dp de altura, texto médio, cantos de 14 dp.</summary>
+    /// <summary>Botão de ação principal (degradê com costura) ou secundário (neutro): 52 dp de altura, texto médio, cantos de 14 dp.</summary>
     public static TextView Botao(Context c, string t, bool principal = true)
     {
         var p = Paleta.De(c);
@@ -78,17 +85,70 @@ static class Tema
         b.Gravity = GravityFlags.Center;
         b.SetMinHeight(Dp(c, 52));
         b.SetPadding(Dp(c, 20), 0, Dp(c, 20), 0);
-        b.Background = Tocavel(c, principal ? p.Destaque : p.Neutro, 14);
+        b.Background = principal ? FundoPrincipal(c, RaioBotao) : Tocavel(c, p.Neutro, RaioBotao);
         b.Clickable = true; b.Focusable = true;
+        Responder(b);
         return b;
     }
 
-    /// <summary>Selo pequeno de cantos redondos (LIVE, qualidade, contagem).</summary>
+    /// <summary>O fundo do botão principal: degradê de cima para baixo, a costura tracejada 3 dp para dentro e o ripple por cima.</summary>
+    public static Drawable FundoPrincipal(Context c, float raioDp)
+    {
+        var p = Paleta.De(c);
+        var degrade = new GradientDrawable(GradientDrawable.Orientation.TopBottom!, new int[] { p.DestaqueClaro.ToArgb(), p.Destaque.ToArgb() });
+        degrade.SetCornerRadius(Dp(c, raioDp));
+        var costurado = Costurado(c, degrade, raioDp, Color.Argb(89, 255, 255, 255), 3);
+        return new RippleDrawable(ColorStateList.ValueOf(p.Brilho), costurado, Forma(c, Color.White, raioDp));
+    }
+
+    /// <summary>A costura do Windows: um traço tracejado de 1 dp, <paramref name="recuoDp"/> para dentro do <paramref name="fundo"/>. Só no principal, no escolhido e no colecionável.</summary>
+    public static Drawable Costurado(Context c, Drawable fundo, float raioDp, Color linha, float recuoDp)
+    {
+        var costura = new GradientDrawable();
+        costura.SetColor(Color.Transparent);
+        costura.SetCornerRadius(Dp(c, raioDp - recuoDp));
+        costura.SetStroke(Dp(c, 1), linha, Dp(c, 5), Dp(c, 4));
+        var camadas = new LayerDrawable(new Drawable[] { fundo, costura });
+        int d = Dp(c, recuoDp);
+        camadas.SetLayerInset(1, d, d, d, d);
+        return camadas;
+    }
+
+    /// <summary>
+    /// O retorno ao toque: apertado, encolhe um pouco; solto, volta. Não segura o clique, e a escala de animação do sistema ("Remover animações") vale sozinha.
+    /// </summary>
+    public static void Responder(View v)
+    {
+        var estados = new StateListAnimator();
+        estados.AddState(new[] { Android.Resource.Attribute.StatePressed }, Escala(v, 0.97f, 120));
+        estados.AddState(Array.Empty<int>(), Escala(v, 1f, 160));
+        v.StateListAnimator = estados;
+    }
+
+    static ObjectAnimator Escala(View v, float alvo, int ms)
+    {
+        var a = ObjectAnimator.OfPropertyValuesHolder(v, PropertyValuesHolder.OfFloat("scaleX", alvo)!, PropertyValuesHolder.OfFloat("scaleY", alvo)!)!;
+        a.SetDuration(ms);
+        return a;
+    }
+
+    /// <summary>Uma vibração curta, sem permissão nenhuma. <paramref name="confirmar"/>: o "feito" do Android 11+ (entrar na live).</summary>
+    public static void Vibrar(View v, bool confirmar = false) =>
+        v.PerformHapticFeedback(confirmar && OperatingSystem.IsAndroidVersionAtLeast(30) ? FeedbackConstants.Confirm : FeedbackConstants.VirtualKey);
+
+    /// <summary>Marca como título para o leitor de tela pular de um a outro (Android 9 em diante; antes é só texto).</summary>
+    public static T Titulo<T>(T v) where T : View
+    {
+        if (OperatingSystem.IsAndroidVersionAtLeast(28)) v.AccessibilityHeading = true;
+        return v;
+    }
+
+    /// <summary>Selo em pílula (LIVE, qualidade, contagem).</summary>
     public static TextView Selo(Context c, string t, Color fundo, Color? texto = null)
     {
-        var s = Texto(c, t, 11, texto ?? Color.White, negrito: true);
-        s.SetPadding(Dp(c, 7), Dp(c, 2), Dp(c, 7), Dp(c, 2));
-        s.Background = Forma(c, fundo, 6);
+        var s = Texto(c, t, 12, texto ?? Color.White, negrito: true);
+        s.SetPadding(Dp(c, 8), Dp(c, 2), Dp(c, 8), Dp(c, 2));
+        s.Background = Forma(c, fundo, 40);   // o raio passa da metade da altura: o Android limita, e vira pílula
         s.LetterSpacing = 0.04f;
         return s;
     }
@@ -135,7 +195,7 @@ static class Tema
     /// <summary>Cor estável por pessoa para o avatar sem foto (a mesma conta sempre ganha a mesma cor).</summary>
     public static Color CorDe(string id)
     {
-        Color[] cores = { Color.ParseColor("#7C62DC"), Color.ParseColor("#C0569A"), Color.ParseColor("#3E8ED0"), Color.ParseColor("#2FA37A"),
+        Color[] cores = { Color.ParseColor("#8F59BD"), Color.ParseColor("#C0569A"), Color.ParseColor("#3E8ED0"), Color.ParseColor("#2FA37A"),
                           Color.ParseColor("#D08A3E"), Color.ParseColor("#8E5BD6"), Color.ParseColor("#4F6BD8") };
         uint h = 2166136261;
         foreach (char ch in id) h = (h ^ ch) * 16777619;

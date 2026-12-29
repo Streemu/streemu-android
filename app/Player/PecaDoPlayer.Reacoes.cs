@@ -43,6 +43,6 @@ sealed partial class PecaDoPlayer
         // mensagens escondidas ou só a miniatura: sem pedir aqui, o código ficaria a live toda
         Sessao.ServicoDosEmotes.QuererDoTexto(texto, ids);
         if (de == Sessao.Conta.ContaId) return new(de, "Você", texto, Eu: true, Ids: ids);
-        return new(de, Reacoes.LimparNome(Sessao.Sala?.Friends.FirstOrDefault(f => f.Id == de)?.Nick) is { Length: > 0 } conhecido ? conhecido : nome, texto, Ids: ids);
+        return new(de, Reacoes.LimparNome(Sessao.Achar(de)?.Nick) is { Length: > 0 } conhecido ? conhecido : nome, texto, Ids: ids);
     }
 }

@@ -1,0 +1,30 @@
+{
+    "origem":  "Streemu/streemu-dev web/src + app/Streemu/Insignias/motor",
+    "commit":  "c5e9636d3976ad3c80f7fef6a812af8d8a748b4b",
+    "esbuild":  "0.25.0",
+    "sha256":  {
+                   "enfeites/capa-aurora.webp":  "7ff2626d431708cb5faf1cb3c94125af0985e75197a906c96777389a519bab99",
+                   "enfeites/capa-biblioteca.webp":  "b49867c784f2d2580d157e7d5751f62e8b47ca282663e581775914c54089fd48",
+                   "enfeites/capa-bosque.webp":  "2b2323a6c6bea757cf3a754f639b84aa618fd61b9912fae3eadf07c147accf4f",
+                   "enfeites/capa-cortica.webp":  "e4336728693c8855fd20219ddf255d0766301362f8aefc325d4e0ce7bb0c6190",
+                   "enfeites/capa-fliperama.webp":  "669536b57933e0d1a9481f9b54a45a6c95cde0125b3927de5670e1efb6f3e866",
+                   "enfeites/capa-grimorio.webp":  "b4f4bd78eb78583fdfaf4bb457777f967280802eaf5812f108a8e2c9e8aca99a",
+                   "enfeites/capa-horizonte.webp":  "1b58db3806b4713a4a8a6ff574ff9b1901fb7e38849d62cc43592623f5f427c4",
+                   "enfeites/capa-jeans.webp":  "a6b283525d0461b30954e495ac37d5d9c6f085041e9c02c4c5f5d9dae70b3792",
+                   "enfeites/capa-matelasse.webp":  "41c0e9f9e816b551feb911846b31b23c7dca3647970440f73388596a065a1607",
+                   "enfeites/capa-relicario.webp":  "b27aec736235a5a8337101aa5ef5cea85c98fb0df309b91bc3db86e2f09e88f3",
+                   "enfeites/capa-vitral.webp":  "2ce25f312ab0a81f397346ea9358c388bdf5721d5c81d2a77f89b0b0a0463aa8",
+                   "index.html":  "946d083de7eb8ae704c8068ce5a4193d59f995a20ab1695630701339b020e089",
+                   "motor/revelacao-insignia.css":  "af5bea2af5341dc801036736b995d700fd0467efe851847c1d7586c5535a0e08",
+                   "motor/revelacao-insignia.js":  "43b072c1df000513e3a12f7dc9332f82fbd611db86a566f4172f21b796606811",
+                   "motor/revelacao-som.js":  "c9259609efd54108e6447cf414ccbd967826661be20a8c7172aebbe75d6f17fa",
+                   "motor/verso-mumu.png":  "bfe07f91a664b00b22221f43aca2ae6045c7439c56fb12a77c5f3a537e5e8b80",
+                   "pagina.css":  "1c2a441f116320b1871902b74c8b212e7d269ff5b97a92ddee56da92988d3ad8",
+                   "pagina.js":  "68a65c89d62e8a1ab2414e872212a338c6500765b13feb4f4b6a5f787b001cef"
+               },
+    "entrada":  {
+                    "celular.css":  "d55b15e206632684ecf0b99e2c6ee30a6f339091eae557d4e508d3a990a0d6e9",
+                    "entrada.ts":  "6f2c427bed35423045ac16599df0d8b1816ac11023ec150122011f328d9c290d",
+                    "index.html":  "946d083de7eb8ae704c8068ce5a4193d59f995a20ab1695630701339b020e089"
+                }
+}

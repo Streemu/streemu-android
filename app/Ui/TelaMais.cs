@@ -23,7 +23,6 @@ static partial class Telas
         var envelope = Tema.Coluna(c);
         envelope.SetGravity(GravityFlags.CenterHorizontal);
         envelope.AddView(col, new LinearLayout.LayoutParams(Math.Min(Tema.Dp(c, 640), c.Resources!.DisplayMetrics!.WidthPixels), Tema.Ajusta));
-        col.AddView(TituloDaTela(c, "Mais"));
         col.AddView(TituloDeSecao(c, "Você"));
         col.AddView(CartaoDoNome(c, trocarApelido, abrirMenuDoAvatar));
         col.AddView(CartaoDoApoio(c, apoiar));
@@ -34,6 +33,9 @@ static partial class Telas
             atalho.AddView(LinhaComSeta(c, "Fichário de insígnias", abrirFichario));
             col.AddView(ComMargemDeCima(c, atalho, 12));
         }
+        var novidades = Cartao(c);
+        novidades.AddView(LinhaComSeta(c, "Novidades de cada versão", abrirNovidades));
+        col.AddView(ComMargemDeCima(c, novidades, 12));
         col.AddView(TituloDeSecao(c, "Aparência"));
         col.AddView(CartaoDaAparencia(c));
         col.AddView(TituloDeSecao(c, "Diagnóstico"));
@@ -43,7 +45,7 @@ static partial class Telas
         col.AddView(TituloDeSecao(c, "Ao assistir"));
         col.AddView(CartaoDoAvisoDeQualidade(c));
         col.AddView(TituloDeSecao(c, "Sobre"));
-        col.AddView(CartaoSobre(c, abrirNovidades));
+        col.AddView(CartaoSobre(c));
         col.AddView(BotaoSair(c, sair));
         return Rolagem(c, envelope);
     }
@@ -177,13 +179,16 @@ static partial class Telas
         : Telemetria.UltimoOk is { } ok ? $"Ligado · último envio às {ok:HH:mm}" : "Ligado";
 
     /// <summary>A versão instalada e "Procurar atualização" como uma linha com seta (o botão cinza de largura inteira destoava dos cartões).</summary>
-    static View CartaoSobre(Context c, Action abrirNovidades)
+    static View CartaoSobre(Context c)
     {
         var cartao = Cartao(c);
         cartao.AddView(LinhaSimples(c, $"Streemu para Android · {Atualizacao.VersaoInstalada}"));
         cartao.AddView(Fio(c), Tema.Lp(Tema.Cheio, Tema.Dp(c, 1)));
-        cartao.AddView(LinhaComSeta(c, "Novidades", abrirNovidades));
-        cartao.AddView(Fio(c), Tema.Lp(Tema.Cheio, Tema.Dp(c, 1)));
+        if (ReabrirDepoisDeAtualizar.FaltaPermissao(c) && c is Android.App.Activity tela)
+        {
+            cartao.AddView(LinhaComSeta(c, "Reabrir sozinho ao atualizar", () => ReabrirDepoisDeAtualizar.AbrirConfiguracoes(tela)));
+            cartao.AddView(Fio(c), Tema.Lp(Tema.Cheio, Tema.Dp(c, 1)));
+        }
         bool ocupado = Atualizacao.Ocupado;
         var linha = Tema.Linha(c);
         linha.SetPadding(Tema.Dp(c, 16), 0, Tema.Dp(c, 12), 0);

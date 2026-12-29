@@ -83,6 +83,8 @@ static partial class SandboxDev
         {
             case "ping": return Ok();
             case "entrar": return await Exclusivo(() => EntrarAsync(c, i.GetStringExtra("contrato") ?? i.GetStringExtra("sandbox")));
+            case "atualizar":
+                return Atualizacao.SandboxOferecer(i.GetStringExtra("arquivo") ?? "", i.GetStringExtra("notas") ?? "- Teste de atualização.") is { } recusa ? Falha("apk", recusa) : Ok();
             case "sair": return await Exclusivo(() => SairAsync(c));
             case "estado": return Estado();
             case "capacidade": return Capacidade(c);
@@ -96,6 +98,8 @@ static partial class SandboxDev
             case "live_sair": PlayerActivity.FecharAberto(); return Ok();
             case "live_transmitir": return await LiveTransmitirAsync(c);
             case "live_parar": ServicoTransmissao.Parar(); return Ok();
+            case "live_controles": return PlayerActivity.SandboxControles(i.GetStringExtra("mostrar") != "nao") ? Estado() : Falha("sem_live", "Nenhuma live em foco tocando, ou o campo está aberto.");
+            case "live_aproximar": return PlayerActivity.SandboxAproximar(i.GetStringExtra("valor") != "nao") ? Estado() : Falha("sem_live", "Nenhuma live em foco tocando, ou a imagem já preenche a altura.");
             case "reagir": return Reagir(i.GetStringExtra("dono"), i.GetStringExtra("texto"));
             case "reagir_campo": return PlayerActivity.SandboxCampo(i.GetStringExtra("abrir") != "nao") ? Estado() : Falha("sem_campo", "A live da frente não aceita mensagens agora.");
             case "reagir_grade": return PlayerActivity.SandboxGrade(i.GetStringExtra("abrir") != "nao") ? Estado() : Falha("sem_campo", "A live da frente não aceita mensagens agora.");
@@ -108,7 +112,17 @@ static partial class SandboxDev
             case "emotes_enviar": return await EmoteEnviarAsync(c, i.GetStringExtra("grupo") ?? Sessao.GrupoId ?? "", i.GetStringExtra("arquivo"), i.GetStringExtra("nome") ?? "", i.GetStringExtra("preencher") == "sim");
             case "emotes_renomear": return await EmoteMudarAsync(i.GetStringExtra("grupo") ?? Sessao.GrupoId ?? "", i.GetStringExtra("nome") ?? "", i.GetStringExtra("novo") ?? "");
             case "emotes_remover": return await EmoteMudarAsync(i.GetStringExtra("grupo") ?? Sessao.GrupoId ?? "", i.GetStringExtra("nome") ?? "", null);
-            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: ping, entrar, sair, estado, capacidade, grupo, foto_definir, foto_remover, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair, live_assistir, live_sair, live_transmitir, live_parar, reagir, reagir_campo, reagir_grade, reagir_busca, reacoes_responder, reacoes_permitir, reacoes_silenciar, reacoes_ouvir, emotes, emotes_abrir, emotes_enviar, emotes_renomear, emotes_remover.");
+            case "insignia_abrir" or "insignia_revelar" or "insignia_virar" or "insignia_proxima" or "insignia_todas":
+                if (i.HasExtra("motor")) Ui.CartaDoMotor.ForcarNoSandbox = i.GetBooleanExtra("motor", false);   // --ez motor true: o motor mesmo na WebView antiga do emulador
+                if (i.HasExtra("folga")) Ui.CartaDoMotor.Folga = i.GetIntExtra("folga", 6);   // --ei folga 1: sem a sobra que aumenta a cota da WebView
+                if (i.HasExtra("quadros")) Ui.CartaDoMotor.QuadrosPorSegundo = i.GetIntExtra("quadros", 60);   // --ei quadros 0: na cadência da tela
+                return await InsigniaAsync(acao, i.GetStringExtra("insignia"), i.GetStringExtra("ids"));
+            case "fichario_abrir" or "fichario_estado" or "fichario_forcar":
+                if (i.HasExtra("densidade")) Ui.FicharioWeb.DensidadeMaxima = i.GetFloatExtra("densidade", 2f);   // --ef densidade 3: compara a nitidez e a memória
+                if (i.HasExtra("folga")) Ui.FicharioWeb.Folga = i.GetIntExtra("folga", 6);   // --ei folga 1: sem a sobra que aumenta a cota da WebView
+                if (i.HasExtra("quadros")) Ui.FicharioWeb.QuadrosPorSegundo = i.GetIntExtra("quadros", 60);   // --ei quadros 0: na cadência da tela
+                return await FicharioAsync(acao, i.GetStringExtra("conta"), i.GetBooleanExtra("ligado", false));
+            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: fichario_abrir, fichario_estado, fichario_forcar, insignia_abrir, insignia_revelar, insignia_virar, insignia_proxima, insignia_todas, ping, entrar, sair, estado, capacidade, grupo, foto_definir, foto_remover, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair, live_assistir, live_sair, live_transmitir, live_parar, live_controles, live_aproximar, reagir, reagir_campo, reagir_grade, reagir_busca, reacoes_responder, reacoes_permitir, reacoes_silenciar, reacoes_ouvir, emotes, emotes_abrir, emotes_enviar, emotes_renomear, emotes_remover.");
             default: return Falha("acao_desconhecida", "Não existe a ação '" + acao + "'.");
         }
     }
@@ -250,6 +264,7 @@ static partial class SandboxDev
             ["grupos"] = new JsonArray(conta.Grupos.Select(g => (JsonNode)new JsonObject { ["id"] = g.Id, ["nome"] = g.Nome }).ToArray()),
         };
         r["sala"] = Sessao.SandboxSala();
+        r["lives"] = new JsonArray(Sessao.Lives.Select(l => (JsonNode)new JsonObject { ["nome"] = l.Pessoa.Nick, ["grupo"] = l.GrupoId, ["stream"] = l.Pessoa.Live!.StreamId }).ToArray());
         r["foto"] = new JsonObject { ["tem"] = Sessao.TemFoto, ["estado"] = Sessao.EstadoDaFoto };
         var filme = FilmeActivity.SandboxAtual();
         var cinema = new JsonObject { ["filme"] = filme?.SandboxEstado() ?? new JsonObject { ["aberto"] = false } };
@@ -264,7 +279,65 @@ static partial class SandboxDev
         cinema["anuncios"] = anuncios;
         r["cinema"] = cinema;
         r["live"] = EstadoDaLive();
+        r["insignia"] = EstadoDaInsignia();
         return r;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- insígnia em tela cheia
+
+    static JsonObject EstadoDaInsignia()
+    {
+        if (Ui.PalcoDaInsignia.DoSandbox is not { } aberta) return new JsonObject { ["tela"] = null };
+        var (id, virada, posicao, total, naTela) = aberta.Estado();
+        return new JsonObject
+        {
+            ["tela"] = aberta.Tela, ["id"] = id, ["virada"] = virada, ["posicao"] = posicao, ["total"] = total,
+            ["na_tela"] = naTela == null ? null : new JsonArray([.. naTela.Select(v => (JsonNode)v)]),
+            ["motor"] = aberta.Motor(),
+        };
+    }
+
+    /// <summary><c>fichario_abrir [--es conta c-...]</c>, <c>fichario_estado</c> (web ou nativo, carregou, folha, ênfase e Ateliê) e <c>fichario_forcar --ez ligado true</c> (ignora a versão da WebView e a memória; <c>--ef densidade 3</c>, <c>--ei folga 1</c> e <c>--ei quadros 0</c> mudam o desenho da página).</summary>
+    static async Task<JsonObject> FicharioAsync(string acao, string? conta, bool ligado)
+    {
+        if (MainActivity.NaTelaDoSandbox is not { } tela) return Falha("app_fechado", "O app não está aberto na tela: abra o Streemu DEV (o subcomando 'entrar' do script já abre) e repita.");
+        if (acao == "fichario_forcar") tela.SandboxForcarFichario(ligado);
+        else if (acao == "fichario_abrir")
+        {
+            if (tela.SandboxAbrirFichario(conta) is { } motivo) return Falha("nao_abriu", motivo);
+            await Task.Delay(2500); // o tempo da página montar
+        }
+        var espera = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+        tela.SandboxEstadoDoFichario(o => espera.TrySetResult(o));
+        var estado = await Task.WhenAny(espera.Task, Task.Delay(4000)) == espera.Task ? espera.Task.Result : null;
+        var saida = Ok();
+        saida["fichario"] = estado;
+        return saida;
+    }
+
+    /// <summary><c>insignia_abrir --es insignia X</c> (o "id" é do script), <c>insignia_revelar --es ids a,b,c</c>, e nas telas abertas <c>insignia_virar</c>, <c>insignia_proxima</c> e <c>insignia_todas</c>. Espera a animação antes de responder.</summary>
+    static async Task<JsonObject> InsigniaAsync(string acao, string? id, string? ids)
+    {
+        if (MainActivity.NaTelaDoSandbox is not { } tela) return Falha("app_fechado", "O app não está aberto na tela: abra o Streemu DEV (o subcomando 'entrar' do script já abre) e repita.");
+        if (acao == "insignia_abrir")
+        {
+            if (string.IsNullOrEmpty(id)) return Falha("sem_id", "Faltou --es insignia <id da insígnia>.");
+            if (tela.SandboxAbrirInsignia(id) is { } motivo) return Falha("nao_abriu", motivo);
+        }
+        else if (acao == "insignia_revelar")
+        {
+            var lista = (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (lista.Length == 0) return Falha("sem_ids", "Faltou --es ids a,b,c.");
+            if (tela.SandboxRevelar(lista) is { } motivo) return Falha("nao_abriu", motivo);
+        }
+        else
+        {
+            if (Ui.PalcoDaInsignia.DoSandbox is not { } aberta) return Falha("sem_insignia", "Nenhuma insígnia na tela (use insignia_revelar).");
+            var feito = acao == "insignia_virar" ? aberta.Virar : acao == "insignia_proxima" ? aberta.Proxima : aberta.Todas;
+            if (feito?.Invoke() != true) return Falha("agora_nao", "Não dá para fazer isso agora (veja insignia no estado: virar só de costas, próxima só de frente, todas com 2 ou mais de costas).");
+        }
+        await Task.Delay(900);   // a virada e a cascata acabam antes de dizer onde a insígnia está
+        return Estado();
     }
 
     static async Task<JsonObject> TrocarGrupoAsync(string? grupo)

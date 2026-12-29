@@ -72,16 +72,18 @@ static partial class Sessao
     }
 
     /// <summary>A sala trouxe o <c>vis.foto</c> de cada um: troca e remoção valem na hora.</summary>
-    static void AcompanharFotos(GroupRoom sala)
+    static void AcompanharFotos(SalaUnida todas)
     {
-        if (sala.Find(sala.MyId) is { } eu && eu.Visual?.Foto != _minhaFotoNaSala)
+        // uma visão só, com o grupo aberto na frente: salas diferentes por um instante não ficam trocando a foto
+        var vistos = todas.Fotos(GrupoId);
+        if (vistos.TryGetValue(todas.MyId, out var minha) && minha != _minhaFotoNaSala)
         {
-            _minhaFotoNaSala = eu.Visual?.Foto;
+            _minhaFotoNaSala = minha;
             SincronizarFoto(agora: true);
         }
-        var vistos = sala.Friends.Select(m => (m.Id, m.Visual?.Foto)).Concat(sala.Ausentes.Select(a => (a.Id, a.Visual?.Foto)));
         foreach (var (id, foto) in vistos)
         {
+            if (id == todas.MyId) continue;
             lock (_gate)
             {
                 var antes = _fotosDosAmigos.GetValueOrDefault(id);

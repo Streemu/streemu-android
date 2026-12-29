@@ -11,7 +11,7 @@ using Streemu.Ui.ReacoesNaTela;
 namespace Streemu.Proto.Ui;
 
 /// <summary>
-/// As mensagens sobre o vídeo de uma live (spec 041), no canto de baixo à esquerda. Não pega toque. Quem manda no tempo é a <see cref="PilhaDeReacoes"/> (a mesma do Windows): só há trabalho por
+/// As mensagens sobre o vídeo de uma live (spec 041), no canto de baixo à esquerda (ou, com <see cref="NoAlto"/>, logo abaixo do vídeo). Não pega toque. Quem manda no tempo é a <see cref="PilhaDeReacoes"/> (a mesma do Windows): só há trabalho por
 /// quadro nos ~200 ms de entrar e sair; parada, um aviso para a hora de a próxima sair; vazia, nada roda. Só na thread da tela.
 /// </summary>
 sealed class CamadaDeReacoes : LinearLayout
@@ -20,7 +20,7 @@ sealed class CamadaDeReacoes : LinearLayout
     readonly List<(PilhaDeReacoes.Item Item, CartaoDeReacao Cartao)> _cartoes = [];
     readonly Java.Lang.Runnable _passo;
     readonly bool _animado;
-    bool _ativa = true;
+    bool _ativa = true, _noAlto;
 
     public CamadaDeReacoes(Context c) : base(c)
     {
@@ -40,6 +40,17 @@ sealed class CamadaDeReacoes : LinearLayout
     {
         get => _ativa;
         set { if (_ativa == value) return; _ativa = value; if (!value) Limpar(); }
+    }
+
+    /// <summary>Abaixo do vídeo as mensagens começam no alto da camada; sobre ele, ficam no pé.</summary>
+    public bool NoAlto
+    {
+        set
+        {
+            if (_noAlto == value) return;
+            _noAlto = value;
+            SetGravity((value ? GravityFlags.Top : GravityFlags.Bottom) | GravityFlags.Start);
+        }
     }
 
     public int Quantas => _pilha.Itens.Count;
@@ -119,10 +130,17 @@ sealed class CamadaDeReacoes : LinearLayout
         _pilha.Maximo = dp < 150 ? 1 : dp < 260 ? 2 : dp < 420 ? 3 : 5;
     }
 
+    // cada mensagem na sua altura inteira: a coluna do Android espreme a última no que sobrou, e a mais nova sairia cortada em vez de a mais antiga sair de vista
+    protected override void MeasureChildWithMargins(View? child, int parentWidthMeasureSpec, int widthUsed, int parentHeightMeasureSpec, int heightUsed) =>
+        base.MeasureChildWithMargins(child, parentWidthMeasureSpec, widthUsed, MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified), 0);
+
     // com o campo e o menu abertos sobra pouca altura: a que ficaria cortada em cima sai de vista, a mais antiga primeiro
     protected override void OnLayout(bool changed, int l, int t, int r, int b)
     {
         base.OnLayout(changed, l, t, r, b);
+        // no alto, o que não cabe passaria do pé e sumiria a mais nova: sobe tudo, e quem sai é a mais antiga, como no pé
+        if (_noAlto && ChildCount > 0 && GetChildAt(ChildCount - 1)!.Bottom - (b - t - PaddingBottom) is > 0 and var passou)
+            for (int i = 0; i < ChildCount; i++) GetChildAt(i)!.OffsetTopAndBottom(-passou);
         for (int i = 0; i < ChildCount - 1; i++)
             if (GetChildAt(i) is { } cartao && cartao.Top < 0) cartao.Layout(cartao.Left, 0, cartao.Left, 0);
     }
@@ -148,7 +166,7 @@ sealed class CartaoDeReacao : LinearLayout
         _m = m;
         _cor = CorDaPessoa(m.De);
         SetGravity(GravityFlags.CenterVertical);
-        Background = Tema.Forma(c, Color.Argb(166, 18, 12, 26), 13);
+        Background = Tema.Forma(c, Color.Argb(128, 0, 0, 0), 13);   // meio transparente: a live aparece atrás, e a sombra do texto segura a leitura
         SetPadding(Tema.Dp(c, 9), Tema.Dp(c, 6), Tema.Dp(c, 9), Tema.Dp(c, 6));
         var foto = new Avatar(c) { ImportantForAccessibility = ImportantForAccessibility.No };
         foto.Mostrar(m.De, m.Nome, Sessao.Avatar(m.De));
@@ -158,6 +176,7 @@ sealed class CartaoDeReacao : LinearLayout
         _texto.Mexer(porMs: null);   // sobre o vídeo, enquanto estiver à vista
         _texto.ImportantForAccessibility = ImportantForAccessibility.No;
         _texto.SetPadding(Tema.Dp(c, 9), 0, 0, 0);
+        _texto.SetShadowLayer(Tema.Dp(c, 2), 0, Tema.Dp(c, 1), Color.Argb(200, 0, 0, 0));
         _texto.SetMaxWidth(Math.Min(Tema.Dp(c, 340), (int)(c.Resources!.DisplayMetrics!.WidthPixels * 0.72)));
         _texto.SetMaxLines(5);
         _texto.Ellipsize = TextUtils.TruncateAt.End;
@@ -228,7 +247,7 @@ sealed class CartaoDeReacao : LinearLayout
     /// <summary>A cor do nome: a que a pessoa escolheu no fichário, ou uma fixa pelo id, a mesma em todos os aparelhos e no PC (CartaoDeReacao.cs do Windows).</summary>
     public static Color CorDaPessoa(string id, bool claro = false)
     {
-        if (NomeColorido.Solida(Sessao.Sala?.Friends.FirstOrDefault(f => f.Id == id)?.Visual?.Cor, claro) is { } escolhida) return escolhida;
+        if (NomeColorido.Solida(Sessao.Achar(id)?.Visual?.Cor, claro) is { } escolhida) return escolhida;
         uint soma = 2166136261;
         foreach (char ch in id) soma = unchecked((soma ^ ch) * 16777619);
         int rgb = (claro ? NoClaro : NoEscuro)[soma % (uint)NoEscuro.Length];

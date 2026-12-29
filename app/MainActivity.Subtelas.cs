@@ -50,7 +50,7 @@ public partial class MainActivity
     void RegistrarVoltar()
     {
         if (!OperatingSystem.IsAndroidVersionAtLeast(33) || _voltar != null) return;
-        _voltar = new VoltarDaSubtela(FecharSubtela);
+        _voltar = new VoltarDaSubtela(VoltarNaSubtela);
         OnBackInvokedDispatcher.RegisterOnBackInvokedCallback(0, _voltar);   // 0 = PRIORITY_DEFAULT
     }
 
@@ -65,7 +65,7 @@ public partial class MainActivity
 #pragma warning disable CS0672, CA1422
     public override void OnBackPressed()
     {
-        if (FecharSeAberta()) return;
+        if (_subtela != Subtela.Nenhuma) { VoltarNaSubtela(); return; }
         base.OnBackPressed();
     }
 #pragma warning restore CS0672, CA1422

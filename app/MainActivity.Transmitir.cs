@@ -71,7 +71,7 @@ public partial class MainActivity
 
     // ------------------------------------------------------------------------------------ a tela Transmitir
 
-    /// <summary>O cartão do Início abre a tela Transmitir no lugar dele (uma subtela, <c>MainActivity.Subtelas.cs</c>).</summary>
+    /// <summary>O botão do Início abre a tela Transmitir no lugar dele (uma subtela, <c>MainActivity.Subtelas.cs</c>).</summary>
     void AbrirTelaTransmitir()
     {
         if (Atualizacao.BloqueiaSala) { MostrarAtualizacao(); return; }

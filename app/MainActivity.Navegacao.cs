@@ -12,7 +12,7 @@ using Logcat = Android.Util.Log;
 namespace Streemu.Proto;
 
 /// <summary>
-/// O Início: a barra de cima, a navegação entre as abas e o que as abas pedem à tela (assistir, trocar o nome, sair).
+/// A tela com conta: a barra de cima, a navegação entre as abas e o que as abas pedem à tela (assistir, trocar o nome, sair).
 /// </summary>
 public partial class MainActivity
 {
@@ -21,17 +21,17 @@ public partial class MainActivity
     void MontarInicio()
     {
         bool larga = Tema.LarguraDp(this) >= 600;
-        // as barras (a de cima, a de navegação e as do sistema por trás delas) são escuras; só o conteúdo tem o roxo do fundo
-        _raiz.SetBackgroundColor(Tema.Barra);
+        // o fundo pinta a cor das barras por trás da navegação; o conteúdo e a barra de cima são transparentes sobre ele
+        _raiz.Background = new FundoDaSala(_raiz, larga ? FaixaDaNavegacao.AEsquerda : FaixaDaNavegacao.Embaixo);
         _conteudo = new FrameLayout(this);
-        _conteudo.SetBackgroundColor(Tema.Fundo);
         var coluna = Tema.Coluna(this);
-        coluna.AddView(BarraDeCima(), Tema.Lp(Tema.Cheio, Tema.Dp(this, 60)));
+        _barraDeCima = BarraDeCima();
+        coluna.AddView(_barraDeCima, Tema.Lp(Tema.Cheio, Tema.Ajusta));
         coluna.AddView(_conteudo, Tema.Lp(Tema.Cheio, 0, 1));
         if (larga)
         {
             var linha = Tema.Linha(this, GravityFlags.Top);
-            linha.AddView(Navegacao(vertical: true), Tema.Lp(Tema.Dp(this, 88), Tema.Cheio));
+            linha.AddView(Navegacao(vertical: true), Tema.Lp(Tema.Dp(this, FundoDaSala.LarguraDaColuna), Tema.Cheio));
             linha.AddView(coluna, Tema.Lp(0, Tema.Cheio, 1));
             _raiz.AddView(linha);
         }
@@ -40,7 +40,6 @@ public partial class MainActivity
             coluna.AddView(Navegacao(vertical: false), Tema.Lp(Tema.Cheio, Tema.Dp(this, 72)));
             _raiz.AddView(coluna);
         }
-        AtualizarBarra();
         MostrarAba();
         AoEntrarNaAba(_aba);
     }
@@ -57,43 +56,120 @@ public partial class MainActivity
         if (aba == Aba.Mais) PrepararFichario();   // o nível e a insígnia em uso (um pedido por minuto, e nenhum durante a transmissão)
     }
 
+    View _barraDeCima = null!, _seletorDeGrupo = null!;
+    TextView _tituloDaBarra = null!, _emblema = null!, _nomeDoGrupo = null!, _estadoDoGrupo = null!;
+
     /// <summary>
-    /// A barra de cima (como no print do mockup): escura, o logo inteiro à esquerda, você à direita e um fio embaixo.
-    /// O grupo aberto saiu daqui para a linha de cima do Início, onde o mockup o põe.
+    /// A barra de cima, sem cor própria: no Início, o grupo aberto (o título e o seletor, com o estado da sala embaixo); nas outras abas, o nome da aba.
+    /// À direita, você. O <see cref="AtualizarBarra"/> preenche, sem remontar.
     /// </summary>
     View BarraDeCima()
     {
         var barra = Tema.Linha(this);
-        barra.SetPadding(Tema.Dp(this, 16), 0, Tema.Dp(this, 8), 0);
-        var logo = new ImageView(this) { ContentDescription = "Streemu" };
-        logo.SetImageResource(ArteDoTema.Para(this, Resource.Drawable.logo));
-        logo.SetAdjustViewBounds(true);   // altura fixa, largura pela proporção do logo (800 × 161)
-        logo.SetScaleType(ImageView.ScaleType.FitStart);
-        barra.AddView(logo, Tema.Lp(Tema.Ajusta, Tema.Dp(this, 30)));
-        barra.AddView(new View(this), Tema.Lp(0, 1, 1));
+        barra.SetMinimumHeight(Tema.Dp(this, 64));   // mínima: com a fonte grande a barra cresce
+        int margem = Tema.Dp(this, Tema.LarguraDp(this) >= 600 ? 24 : 16), respiro = Tema.Dp(this, 4);
+        barra.SetPadding(margem - respiro, respiro, Tema.Dp(this, 8), respiro);
+        var meio = new FrameLayout(this);
+        _seletorDeGrupo = SeletorDeGrupo();
+        meio.AddView(_seletorDeGrupo, new FrameLayout.LayoutParams(Tema.Ajusta, Tema.Ajusta, GravityFlags.CenterVertical));
+        _tituloDaBarra = Tema.Titulo(Tema.Texto(this, "", 22, negrito: true));
+        _tituloDaBarra.SetMaxLines(1);
+        _tituloDaBarra.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
+        _tituloDaBarra.SetPadding(respiro, 0, 0, 0);
+        meio.AddView(_tituloDaBarra, new FrameLayout.LayoutParams(Tema.Ajusta, Tema.Ajusta, GravityFlags.CenterVertical));
+        barra.AddView(meio, Tema.Lp(0, Tema.Ajusta, 1));
         barra.AddView(AvatarDaBarra(), Tema.Lp(Tema.Dp(this, 48), Tema.Dp(this, 48)));
-        var comFio = Tema.Coluna(this);
-        comFio.SetBackgroundColor(Tema.Barra);
-        comFio.AddView(barra, Tema.Lp(Tema.Cheio, 0, 1));
-        comFio.AddView(new View(this) { Background = new Android.Graphics.Drawables.ColorDrawable(Tema.Fio) }, Tema.Lp(Tema.Cheio, Tema.Dp(this, 1)));
-        return comFio;
+        return barra;
     }
 
-    /// <summary>Você, no canto da barra (como no mockup): um toque abre a aba Mais, onde ficam o seu nome e a conta.</summary>
+    /// <summary>O emblema do grupo, o nome com a setinha e o estado da sala; o bloco todo abre a folha "Trocar de grupo".</summary>
+    View SeletorDeGrupo()
+    {
+        var s = Tema.Linha(this);
+        s.SetMinimumHeight(Tema.Dp(this, 48));
+        int respiro = Tema.Dp(this, 4);
+        s.SetPadding(respiro, respiro, Tema.Dp(this, 8), respiro);
+        s.Background = Tema.Tocavel(this, Color.Transparent, Tema.RaioBotao);
+        s.Clickable = true;
+        s.Focusable = true;
+        s.Click += (_, _) => EscolherGrupo();
+        _emblema = Tema.Texto(this, "", 16, Color.White, negrito: true);
+        _emblema.SetTextSize(Android.Util.ComplexUnitType.Dip, 16);   // o quadro não cresce com a fonte
+        _emblema.Gravity = GravityFlags.Center;
+        s.AddView(_emblema, Tema.Lp(Tema.Dp(this, 40), Tema.Dp(this, 40)));
+        var textos = Tema.Coluna(this);
+        textos.SetPadding(Tema.Dp(this, 10), 0, 0, 0);
+        _nomeDoGrupo = Tema.Texto(this, "", 20, negrito: true);
+        _nomeDoGrupo.SetMaxLines(1);
+        _nomeDoGrupo.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
+        // o NomeComRosto dá primeiro o lugar da setinha, e o nome fica com o que sobra (reticências)
+        textos.AddView(new NomeComRosto(this, _nomeDoGrupo, Tema.Icone(this, Resource.Drawable.ic_abrir, Tema.TextoApagado, 20), Tema.Dp(this, 20), Tema.Dp(this, 20)), Tema.Lp(Tema.Ajusta, Tema.Ajusta));
+        _estadoDoGrupo = Tema.Texto(this, "", 13, Tema.TextoApagado);
+        _estadoDoGrupo.SetMaxLines(1);
+        _estadoDoGrupo.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
+        // as duas linhas ajustadas ao texto: com a largura do pai (o padrão da coluna), uma sairia cortada na largura da outra ou do texto anterior
+        textos.AddView(_estadoDoGrupo, Tema.Lp(Tema.Ajusta, Tema.Ajusta));
+        s.AddView(textos);
+        return s;
+    }
+
+    /// <summary>Você, no canto da barra: um toque abre a aba Mais, onde ficam o seu nome e a conta.</summary>
     View AvatarDaBarra()
     {
         var toque = new FrameLayout(this) { Clickable = true, ContentDescription = "Você e a conta" };
         toque.Background = Tema.Tocavel(this, Color.Transparent, 24);
         _eu = new Avatar(this);
         toque.AddView(_eu, new FrameLayout.LayoutParams(Tema.Dp(this, 36), Tema.Dp(this, 36), GravityFlags.Center));
-        toque.Click += (_, _) => { EsquecerSubtela(); _aba = Aba.Mais; MostrarAba(); AoEntrarNaAba(Aba.Mais); };
+        toque.Click += (_, _) =>
+        {
+            if (_aba != Aba.Mais) Tema.Vibrar(toque);
+            EsquecerSubtela(); _aba = Aba.Mais; MostrarAba(); AoEntrarNaAba(Aba.Mais);
+        };
         return toque;
     }
 
+    /// <summary>Com uma subtela aberta a barra some: a subtela tem o próprio título, com voltar.</summary>
     void AtualizarBarra()
     {
+        _barraDeCima.Visibility = _subtela == Subtela.Nenhuma ? ViewStates.Visible : ViewStates.Gone;
         string conta = Sessao.Conta.ContaId ?? "eu";
         _eu.Mostrar(conta, Sessao.Apelido, Sessao.Avatar(conta));
+
+        bool comSeletor = _aba == Aba.Inicio && Sessao.Conta.Grupos.Count > 0;
+        _seletorDeGrupo.Visibility = comSeletor ? ViewStates.Visible : ViewStates.Gone;
+        _tituloDaBarra.Visibility = comSeletor ? ViewStates.Gone : ViewStates.Visible;
+        if (!comSeletor)
+        {
+            _tituloDaBarra.Text = _aba == Aba.Inicio ? "Streemu" : ItensDaNavegacao.First(i => i.Aba == _aba).Nome;
+            return;
+        }
+        string nome = Sessao.NomeDoGrupo is { Length: > 0 } n ? n : "Sem grupo";
+        var (estado, cor) = EstadoDaSala();
+        _nomeDoGrupo.Text = nome;
+        _emblema.Text = Iniciais(nome);
+        _emblema.Background = Tema.Forma(this, Tema.CorDe(Sessao.GrupoId ?? nome), 12);
+        _estadoDoGrupo.Text = estado;
+        _estadoDoGrupo.SetTextColor(cor);
+        _seletorDeGrupo.ContentDescription = $"Grupo {nome}, {estado}. Trocar de grupo";
+    }
+
+    /// <summary>A linha embaixo do nome do grupo: quem está na sala além de você, ou por que ainda não dá para saber.</summary>
+    static (string Texto, Color Cor) EstadoDaSala()
+    {
+        if (Atualizacao.BloqueiaSala) return ("Atualização necessária", Tema.Aviso);
+        if (Sessao.SalaAcabou) return ("Sem acesso ao grupo", Tema.Aviso);
+        if (Sessao.Sala is not { Connected: true } sala) return ("Conectando…", Tema.Aviso);
+        var amigos = sala.Friends.ToList();
+        if (amigos.Count == 0) return ("Só você por aqui", Tema.TextoApagado);
+        return ($"{amigos.Count} online", Tema.TextoApagado);   // sem contar lives: o Início mostra as de todos os grupos
+    }
+
+    /// <summary>As iniciais das duas primeiras palavras ("Turma do Fundão" = "TD"); sem letra nenhuma (só emoji), o primeiro sinal do nome.</summary>
+    static string Iniciais(string nome)
+    {
+        var letras = nome.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(p => char.IsLetterOrDigit(p, 0))
+            .Take(2).Select(p => System.Globalization.StringInfo.GetNextTextElement(p)).ToList();
+        return letras.Count > 0 ? string.Concat(letras).ToUpper() : System.Globalization.StringInfo.GetNextTextElement(nome);
     }
 
     /// <summary>"Convidar" do Início: o link do grupo aberto agora (o mesmo de "Convidar" na aba Grupos).</summary>
@@ -102,8 +178,8 @@ public partial class MainActivity
         if (Sessao.Conta.Grupos.FirstOrDefault(g => g.Id == Sessao.GrupoId) is { } grupo) Convites.Convidar(this, grupo);
     }
 
-    /// <summary>A folha "Trocar de grupo": um item por grupo da conta, com o visto no aberto. A âncora vem da tela e não é mais usada (a folha sobe de baixo).</summary>
-    void EscolherGrupo(View ancora)
+    /// <summary>A folha "Trocar de grupo": um item por grupo da conta, com o visto no aberto.</summary>
+    void EscolherGrupo()
     {
         if (Atualizacao.BloqueiaSala) { MostrarAtualizacao(); return; }
         var gs = Sessao.Conta.Grupos;
@@ -157,6 +233,9 @@ public partial class MainActivity
             pilula.AddView(Tema.Icone(this, icone, Tema.TextoApagado), new FrameLayout.LayoutParams(Tema.Dp(this, 24), Tema.Dp(this, 24), GravityFlags.Center));
             item.AddView(pilula, Tema.Lp(Tema.Dp(this, 60), Tema.Dp(this, 32)));
             var rotulo = Tema.Texto(this, nome, 12, Tema.TextoApagado, negrito: true);
+            // o rótulo cresce com a fonte só até 1,3×: mais que isso os cinco não cabem lado a lado
+            rotulo.SetTextSize(Android.Util.ComplexUnitType.Dip, 12 * Math.Min(Resources!.Configuration!.FontScale, 1.3f));
+            rotulo.SetMaxLines(1);
             var lpR = Tema.Lp(Tema.Ajusta, Tema.Ajusta);
             lpR.TopMargin = Tema.Dp(this, 4);
             item.AddView(rotulo, lpR);
@@ -165,6 +244,7 @@ public partial class MainActivity
             {
                 if (_aba == aba && FecharSeAberta()) return;                   // tocar na aba de novo fecha a subtela aberta nela
                 if (_aba == aba) { _telaAtual?.SmoothScrollTo(0, 0); return; }   // tocar na aba atual volta ao topo
+                Tema.Vibrar(item);
                 EsquecerSubtela();
                 _aba = aba;
                 MostrarAba();
@@ -184,6 +264,7 @@ public partial class MainActivity
     void MostrarAba()
     {
         OuvirArquivos();
+        AtualizarBarra();
         foreach (var (aba, item) in _botoesNav)
         {
             bool atual = aba == _aba;
@@ -194,6 +275,9 @@ public partial class MainActivity
             item.Selected = atual;
         }
         if (_telaAtual != null && _abaDaTela != _aba) Streemu.Proto.Avatares.RelogioDeAvatar.ParaTudo();   // trocou de aba: o GIF da aba anterior não anima escondido
+        // o fichário web (MainActivity.FicharioWeb.cs) fica montado: recriar a WebView a cada mudança da sala piscaria a tela e perderia a folha aberta
+        if (_subtela == Subtela.Fichario && MostrarFicharioNaWeb()) { _abaDaTela = _aba; _subtelaDaTela = _subtela; return; }
+        if (_subtela != Subtela.Fichario) SoltarFicharioWeb();
         // a rolagem só fica na mesma tela: mesma aba e mesma subtela (abrir Novidades com Mais rolada abria Novidades no meio)
         int rolagem = _telaAtual != null && _abaDaTela == _aba && _subtelaDaTela == _subtela ? _telaAtual.ScrollY : 0;
         _conteudo.RemoveAllViews();
@@ -204,7 +288,7 @@ public partial class MainActivity
             Aba.Inicio when _subtela == Subtela.Transmitir => Telas.Transmitir(this, FecharSubtela, EscolherQualidade, EscolherSom, ComecarTransmissao),
             Aba.Mais when _subtela == Subtela.Novidades => Telas.Novidades(this, FecharSubtela, Novidades.Ler(), Atualizacao.VersaoInstalada, MostrarNaoLancado),
             Aba.Inicio => Telas.Inicio(this, Assistir, () => Convites.PedirCriacao(this), () => Convites.PedirConvite(this),
-                                       AbrirTelaTransmitir, ServicoTransmissao.Parar, ConvidarParaOGrupo, EscolherGrupo,
+                                       ServicoTransmissao.Parar, ConvidarParaOGrupo,
                                        EnvioArquivos.EnvioDeArquivos.Liberado ? EnviarArquivoPara : null, () => AbrirFichario(), AbrirInsigniaDe),
             Aba.Grupos => Telas.Grupos(this, Assistir, () => Convites.PedirCriacao(this), () => Convites.PedirConvite(this),
                                       g => Convites.Convidar(this, g), g => Convites.ConfirmarSaidaDoGrupo(this, g), AbrirInsigniaDe),
@@ -217,6 +301,14 @@ public partial class MainActivity
         _subtelaDaTela = _subtela;
         InserirConvite(_telaAtual);
         _conteudo.AddView(_telaAtual);
+        // o "Transmitir" fica fixo por cima do Início, e o fim da lista ganha folga para não ficar embaixo dele
+        if (_aba == Aba.Inicio && _subtela == Subtela.Nenhuma && Telas.BotaoTransmitir(this, AbrirTelaTransmitir) is { } transmitir)
+        {
+            int borda = Tema.Dp(this, 16);
+            _conteudo.AddView(transmitir, new FrameLayout.LayoutParams(Tema.Ajusta, Tema.Ajusta, GravityFlags.Bottom | GravityFlags.End) { MarginEnd = borda, BottomMargin = borda });
+            var lista = _telaAtual.GetChildAt(0)!;
+            lista.SetPadding(lista.PaddingLeft, lista.PaddingTop, lista.PaddingRight, Tema.Dp(this, 96));
+        }
         // o botão "Enviar arquivos" fica fixo no rodapé da aba Enviar, por cima do fim da rolagem (mockup do projeto)
         if (_aba == Aba.Arquivos && EnvioArquivos.EnvioDeArquivos.Liberado && EnvioArquivos.EnvioDeArquivos.Fluxo != null && !_estadoArquivos.NoHistorico)
             _conteudo.AddView(Telas.RodapeDeArquivos(this, _estadoArquivos, AcoesArquivos()), new FrameLayout.LayoutParams(Tema.Cheio, Tema.Ajusta, Android.Views.GravityFlags.Bottom));
@@ -229,7 +321,8 @@ public partial class MainActivity
         if (Atualizacao.BloqueiaSala) { MostrarAtualizacao(); return; }
         if (m.Live == null) return;
         AnotarEntradaNoPlayer();
-        StartActivity(new Intent(this, typeof(PlayerActivity))
+        string? grupo = Sessao.Lives.FirstOrDefault(l => l.Pessoa.Id == m.Id)?.GrupoId;   // a live pode ser de um grupo que não é o aberto
+        StartActivity(new Intent(this, typeof(PlayerActivity)).PutExtra("grupo", grupo)
             .PutExtra("conta", m.Id).PutExtra("apelido", m.Nick).PutExtra("sala", m.Live.StreamId)
             .PutExtra("jogo", m.Live.Game).PutExtra("qualidade", m.Live.Quality).PutExtra("desde", m.Live.SinceUnixMs));
     }

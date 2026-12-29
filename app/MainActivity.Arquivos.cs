@@ -126,7 +126,7 @@ public partial class MainActivity
     {
         if (Atualizacao.BloqueiaSala) { MostrarAtualizacao(); return; }
         if (_estadoArquivos.AmigoId is not string amigo || _estadoArquivos.Escolhidos.Count == 0) return;
-        string nome = Sessao.Sala?.Find(amigo)?.Nick ?? "amigo";
+        string nome = Sessao.Achar(amigo)?.Nick ?? "amigo";   // o amigo pode ser de qualquer grupo
         var arquivos = _estadoArquivos.Escolhidos.Select(x => new ArquivoParaEnviar(x.Uri.ToString()!, x.Nome, x.Tamanho, x.Identidade)).ToList();
         PedirNotificacoesSeFaltar();
         _ = Task.Run(async () =>

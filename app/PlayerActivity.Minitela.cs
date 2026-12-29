@@ -57,13 +57,16 @@ public partial class PlayerActivity
         if (isInPictureInPictureMode)
         {
             _editorProporcao?.Dismiss();
+            _caixa?.Dismiss();
             FecharCampo();
+            _teclado = 0;
             Controles(false);
             MostrarOuEsconderCamadas();
-            _barra.Visibility = _botoes.Visibility = ViewStates.Gone;
+            _barra.Visibility = _baixo.Visibility = _motivo.Visibility = _avisoVideo.Visibility = ViewStates.Gone;
             _numeros.Visibility = ViewStates.Gone;
-            _btLayout.Visibility = ViewStates.Gone;
             foreach (var m in _molduras) m.Multi(false);   // sem nome nem "×" por cima do vídeo
+            Organizar();   // sem a aproximação
+            Arrumar();   // sem o campo, já no primeiro desenho da janelinha
         }
         else
         {
@@ -72,6 +75,7 @@ public partial class PlayerActivity
             TelaCheia();
             MostrarOuEsconderCamadas();
             Controles(true);
+            Organizar();   // a aproximação e o lugar das miniaturas voltam mesmo que o tamanho tenha mudado antes deste aviso
         }
     }
 }

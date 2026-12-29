@@ -61,6 +61,10 @@
     <!-- a insígnia grande: o motor do Windows (cópia exata, scripts/sincronizar-motor.ps1) e a página de toque; embutidos pelo mesmo motivo do acento -->
     <EmbeddedResource Include="Insignias\motor\*.js;Insignias\motor\*.css" LogicalName="insignia/motor/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Insignias\pagina\*" LogicalName="insignia/pagina/%(Filename)%(Extension)" />
+    <!-- o fichário do Windows numa WebView (Ui/FicharioWeb.cs): saída gerada por scripts/sincronizar-fichario.ps1, não editar à mão -->
+    <EmbeddedResource Include="Insignias\fichario\*" LogicalName="insignia/fichario/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Insignias\fichario\enfeites\*" LogicalName="insignia/fichario/enfeites/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Insignias\fichario\motor\*" LogicalName="insignia/fichario/motor/%(Filename)%(Extension)" />
     <ProjectReference Include="../cinema/Streemu.Cinema.csproj" />
     <ProjectReference Include="../arquivos/Streemu.Arquivos.csproj" />
     <ProjectReference Include="../acompanhar/Streemu.Acompanhar.csproj" />

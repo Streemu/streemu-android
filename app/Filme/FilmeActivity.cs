@@ -265,11 +265,12 @@ public partial class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
         var ct = _cts.Token;
         try
         {
-            var sala = Sessao.Sala;
-            if (sala is not { Connected: true })
-                for (int i = 0; i < 150 && !_fechando && (sala = Sessao.Sala) is not { Connected: true }; i++) await Task.Delay(100, ct);
-            if (sala is not { Connected: true }) { Falhou("Sem conexão com o grupo.", sala?.Status ?? ""); return; }
-            if (sala.Find(_anfitriao) is not { } anfitriao) { Falhou("O anfitrião saiu da sala do grupo."); return; }
+            var sala = Sessao.SalaCom(_anfitriao);
+            if (sala == null && !Sessao.SalasConectadas)
+                for (int i = 0; i < 150 && !_fechando && (sala = Sessao.SalaCom(_anfitriao)) == null && !Sessao.SalasConectadas; i++) await Task.Delay(100, ct);
+            if (sala == null && !Sessao.AlgumaSalaConectada) { Falhou("Sem conexão com o grupo.", Sessao.Sala?.Status ?? ""); return; }
+            if (sala?.Find(_anfitriao) is not { } anfitriao) { Falhou("O anfitrião saiu da sala do grupo."); return; }
+            _grupoDaSessao = sala.GrupoId;
             _sid = IdAleatorio(12);
             var lan = Streemu.Proto.Player.PecaDoPlayer.IpLocal();
             PeerLink link;
@@ -312,6 +313,11 @@ public partial class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
         catch (System.OperationCanceledException) { }
         catch (Exception e) { Falhou("Não deu para entrar no filme.", e.Message); }
     }
+
+    /// <summary>O grupo em que a sessão começou: abrir outro no app não muda por onde ela fala.</summary>
+    string? _grupoDaSessao;
+
+    string? NomeNaSessao(string id) => (Sessao.SalaDoGrupo(_grupoDaSessao)?.Find(id) ?? Sessao.Achar(id))?.Nick;
 
     void Estado(string t) => RunOnUiThread(() => { if (!_fechando) _estado.Text = t; });
 
@@ -376,10 +382,10 @@ public partial class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
         _botaoFaixas.Visibility = ViewStates.Visible;
         var t = link.Tunnel;
         long? Relogio() => t.PeerClockOffsetUs is long o ? Tunnel.NowUs + o : null;
-        string meuId = Sessao.Sala?.MyId ?? Sessao.Conta.ContaId ?? "";
+        string meuId = Sessao.SalaDoGrupo(_grupoDaSessao)?.MyId ?? Sessao.Conta.ContaId ?? "";
         var s = _sessao = new SessaoFilme(false, _filme, _titulo, _anfitriaoNome, Sessao.Apelido, _player, Relogio, () => Math.Max(0, t.RttMs),
             m => { if (m.DeepClone() is JsonObject copia) t.SendControl(copia); }, meuId)
-            { NomeNaSala = id => Sessao.Sala?.Find(id)?.Nick };
+            { NomeNaSala = NomeNaSessao };
         s.Aviso += Avisar;
         s.Mudou += () => RunOnUiThread(AtualizarBotao);
         _espera.Visibility = ViewStates.Gone;
@@ -417,9 +423,9 @@ public partial class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
         ps.Falhou += m => Avisar("O player da transmissão falhou: " + m);
         var t = link.Tunnel;
         long? Relogio() => t.PeerClockOffsetUs is long o ? Tunnel.NowUs + o : null;
-        string meuId = Sessao.Sala?.MyId ?? Sessao.Conta.ContaId ?? "";
+        string meuId = Sessao.SalaDoGrupo(_grupoDaSessao)?.MyId ?? Sessao.Conta.ContaId ?? "";
         var s = _sessao = new SessaoFilme(false, _filme, _titulo, _anfitriaoNome, Sessao.Apelido, ps, Relogio, () => Math.Max(0, t.RttMs),
-            m => EnviarDaSessao(t, m), meuId) { NomeNaSala = id => Sessao.Sala?.Find(id)?.Nick };
+            m => EnviarDaSessao(t, m), meuId) { NomeNaSala = NomeNaSessao };
         s.Aviso += Avisar;
         s.Mudou += () => RunOnUiThread(AtualizarBotao);
         _espera.Visibility = ViewStates.Gone;
@@ -468,22 +474,23 @@ public partial class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
     /// <summary>Abre o player no arquivo, a Sessao de anfitrião (relógio local) e o protocolo da sala; o serviço em primeiro plano segura o app.</summary>
     void IniciarAnfitriao()
     {
-        var sala = Sessao.Sala;
+        var sala = Sessao.Sala;   // a sessão abre no grupo aberto e fica nele
         if (_arquivo == null || _filme.Length == 0) { Falhou("Faltou o arquivo."); return; }
         if (_anfAtual != null) { Falhou("Você já está numa sessão do Cinema."); return; }
         if (sala is not { Connected: true }) { Falhou("Sem conexão com o grupo.", sala?.Status ?? ""); return; }
         try { _player = new PlayerFilme(this, _video, _arquivo, comecarTocando: false); }
         catch (Exception e) { Falhou("O player não abriu.", e.Message); return; }
         _anfAtual = this;
+        _grupoDaSessao = sala.GrupoId;
         string meuId = sala.MyId ?? Sessao.Conta.ContaId ?? "";
         var s = _sessao = new SessaoFilme(true, _filme, _titulo, Sessao.Apelido, Sessao.Apelido, _player, () => Tunnel.NowUs, () => 0,
-            m => _host?.EnviarATodos(m), meuId) { NomeNaSala = id => Sessao.Sala?.Find(id)?.Nick };
+            m => _host?.EnviarATodos(m), meuId) { NomeNaSala = NomeNaSessao };
         s.Aviso += Avisar;
         s.Mudou += () => RunOnUiThread(AtualizarBotao);
         var arquivo = _arquivo;
         var h = _host = new AnfitriaoCinema(s, Sessao.Conta.ContaId ?? "", Sessao.Apelido, () => AbrirStream(arquivo), _ext, CriarLigacaoDeEnvio,
-            (id, m) => Sessao.Sala is { } sl ? sl.SendTo(id, m) : Task.CompletedTask,
-            () => Sessao.Sala?.Friends.Select(f => f.Id).ToList() ?? new List<string>(),
+            (id, m) => Sessao.SalaPara(_grupoDaSessao, id) is { } sl ? sl.SendTo(id, m) : Task.CompletedTask,
+            () => Sessao.SalaDoGrupo(_grupoDaSessao)?.Friends.Select(f => f.Id).ToList() ?? new List<string>(),   // o anúncio vai só a este grupo
             recuar: () => ServicoTransmissao.AoVivo, naThread: a => RunOnUiThread(() => { if (!_fechando) a(); }));
         h.ServindoArquivo += AoServirArquivo;
         h.Mudou += () => RunOnUiThread(AtualizarBotao);
@@ -615,7 +622,7 @@ public partial class FilmeActivity : Android.App.Activity, Ui.IFixoEscuro
     PeerLink? AvisarSaida()
     {
         var link = _link; _link = null;
-        if (link != null && Sessao.Sala is { } sala) _ = sala.SendTo(_anfitriao, new JsonObject { ["tipo"] = "filme_parar", ["sessao"] = _sid });
+        if (link != null && Sessao.SalaPara(_grupoDaSessao, _anfitriao) is { } sala) _ = sala.SendTo(_anfitriao, new JsonObject { ["tipo"] = "filme_parar", ["sessao"] = _sid });
         return link;
     }
 

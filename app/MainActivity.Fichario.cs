@@ -48,9 +48,21 @@ public partial class MainActivity
         if (_subtela == Subtela.Atelie) { _novasGuardadas = novas; return; }   // a revelação espera a volta ao fichário (FecharSubtela)
         if (!_visivel || !Sessao.TelaVisivel) { _novasGuardadas = novas; return; }   // só com a Activity em primeiro plano: senão a carta seria "vista" sem ninguém ver
         _novasGuardadas = null;
-        _revelando = true;
-        RevelacaoDeCartas.Mostrar(this, novas, dono, FicharioDoApp.MarcarVista, () => { _revelando = false; Sessao.Avisar(); });
+        Revelar(novas, dono);
     });
+
+    void Revelar(IReadOnlyList<string> ids, Streemu.Net.FicharioDaConta dono)
+    {
+        _revelando = true;
+        SoltarFicharioWeb();   // uma WebView por vez
+        void AoFechar()
+        {
+            _revelando = false;
+            if (!IsFinishing && !IsDestroyed && _visivel && _subtela == Subtela.Fichario) MostrarAba();
+            Sessao.Avisar();
+        }
+        RevelacaoDeCartas.Mostrar(this, ids, dono, FicharioDoApp.MarcarVista, AoFechar, id => EscolherInsignia(id));
+    }
 
     /// <summary>A tela voltou para a frente (OnResume): mostra a revelação que chegou enquanto estava em segundo plano.</summary>
     void RevelarGuardadas() { if (_novasGuardadas is { } n) AoTerInsigniasNovas(n); }
@@ -61,6 +73,7 @@ public partial class MainActivity
         FicharioDoApp.Garantir(this);
         if (!FicharioDoApp.Liberado) return;   // sem a chave por conta (insignias07) o fichário não existe, nem por atalho
         _ficharioDe = conta; _ficharioNick = nick;
+        _ficharioNativo = false;
         FicharioDoApp.AoTerNovas = AoTerInsigniasNovas;
         FicharioDoApp.RevelarAoChegar = conta == null;   // as insígnias novas só se revelam no seu fichário, e quando a leitura (que a abertura força) as trouxer
         if (conta == null) { FicharioDoApp.FecharAmigo(); FicharioDoApp.AtualizarMeu(forcar: true); }
@@ -68,7 +81,7 @@ public partial class MainActivity
         AbrirSubtela(Subtela.Fichario);
     }
 
-    void AoFecharFichario() { _novasGuardadas = null; FicharioDoApp.FecharAmigo(); FicharioDoApp.RevelarAoChegar = false; }
+    void AoFecharFichario() { _novasGuardadas = null; FicharioDoApp.FecharAmigo(); FicharioDoApp.RevelarAoChegar = false; _ficharioNativo = false; SoltarFicharioWeb(); }
 
     void AbrirCarta(string id)
     {
@@ -85,46 +98,84 @@ public partial class MainActivity
     {
         FicharioDoApp.Garantir(this);
         if (!FicharioDoApp.Liberado) return;
+        if (_ficharioWeb != null) { _ficharioNativo = true; MostrarAba(); }   // uma WebView por vez: a insígnia grande tem a dela (o motor)
         if (conta == null || conta == Sessao.Conta.ContaId)
         {
             if (FicharioDoApp.Meu is { } meu) CartaGrande.Mostrar(this, id, meu, propria: true, EscolherInsignia, AlternarDestaque, FicharioDoApp.DefinirMolduraAsync);
             return;
         }
-        var nivel = Sessao.Sala?.Find(conta)?.Visual?.Nivel ?? Sessao.Sala?.Ausentes.FirstOrDefault(a => a.Id == conta)?.Visual?.Nivel;
+        var nivel = Sessao.Achar(conta)?.Visual?.Nivel ?? Sessao.Todas?.Ausentes.FirstOrDefault(a => a.Id == conta)?.Visual?.Nivel;
         var niveis = new Dictionary<string, int>(StringComparer.Ordinal);
         if (nivel is > 0) niveis[id] = nivel.Value;
         var dono = new Streemu.Net.FicharioDaConta(Array.Empty<string>(), null, 0, null, 0, niveis, new Dictionary<string, string>());
         CartaGrande.Mostrar(this, id, dono, propria: false, EscolherInsignia, contaDoAmigo: conta);
     }
 
-    /// <summary>"Usar como insígnia" (ou "Tirar"): o servidor só aceita insígnia que a conta tem. Falha vira o aviso curto com o motivo; a tela segue como estava.</summary>
-    async void EscolherInsignia(string? id)
+    /// <summary>"Usar como insígnia" (ou "Tirar"): o servidor só aceita insígnia que a conta tem. Quem chama já mostra o resultado; só a falha vira aviso curto, com o motivo. Verdadeiro se o servidor aceitou.</summary>
+    async Task<bool> EscolherInsignia(string? id)
     {
         try
         {
+            var conta = Sessao.Conta.ContaId;
             var (ok, texto) = await Sessao.Conta.EscolherInsigniaAsync(id);
-            if (!ok) { Toast.MakeText(this, texto ?? "Não deu certo. Tente de novo.", ToastLength.Short)?.Show(); return; }
+            if (conta != Sessao.Conta.ContaId) return false;   // trocou de conta no meio: a escolha não é desta
+            if (!ok) { Toast.MakeText(this, texto ?? "Não deu certo. Tente de novo.", ToastLength.Short)?.Show(); return false; }
             FicharioDoApp.DefinirEmUso(id);
-            Toast.MakeText(this, id == null ? "Insígnia tirada." : "Insígnia trocada.", ToastLength.Short)?.Show();
+            return true;
         }
-        catch (Exception e) { Streemu.Util.Log.Info("[insignias] escolher: " + e.GetType().Name); }
+        catch (Exception e) { Streemu.Util.Log.Info("[insignias] escolher: " + e.GetType().Name); return false; }
     }
 
     /// <summary>"Destacar": põe a insígnia no destaque (até 3, que os amigos veem no cartão) ou a tira. Cheio não troca sozinho: diz para tirar uma antes.</summary>
-    async void AlternarDestaque(string id)
+    async Task<bool> AlternarDestaque(string id)
     {
         try
         {
             var atual = FicharioDoApp.Meu?.Destaque ?? Array.Empty<string>();
             bool tira = atual.Contains(id);
-            if (!tira && atual.Count >= Streemu.Net.ContaLeve.DestaqueMaximo) { Toast.MakeText(this, "Você já tem 3 em destaque. Tire uma antes.", ToastLength.Short)?.Show(); return; }
+            if (!tira && atual.Count >= Streemu.Net.ContaLeve.DestaqueMaximo) { Toast.MakeText(this, "Você já tem 3 em destaque. Tire uma antes.", ToastLength.Short)?.Show(); return false; }
             var novo = tira ? atual.Where(i => i != id).ToList() : atual.Append(id).ToList();
             var erro = await FicharioDoApp.DefinirDestaqueAsync(novo);
-            Toast.MakeText(this, erro ?? (tira ? "Tirada do destaque." : "Em destaque."), ToastLength.Short)?.Show();
+            if (erro != null) Toast.MakeText(this, erro, ToastLength.Short)?.Show();
+            return erro == null;
         }
-        catch (Exception e) { Streemu.Util.Log.Info("[insignias] destaque: " + e.GetType().Name); }
+        catch (Exception e) { Streemu.Util.Log.Info("[insignias] destaque: " + e.GetType().Name); return false; }
     }
 
     /// <summary>A caixa de tipo, cor e nome do fichário.</summary>
-    void PersonalizarOFichario() => PersonalizarFichario.Mostrar(this, FicharioDoApp.Meu?.Visual, FicharioDoApp.DefinirVisualAsync, Sessao.Avisar);
+    void PersonalizarOFichario()
+    {
+        var mostrado = FicharioDoApp.Meu?.Visual;
+        PersonalizarFichario.Mostrar(this, mostrado,
+            (tipo, cor, nome) => FicharioDoApp.DefinirVisualAsync(new(tipo, cor, string.IsNullOrWhiteSpace(nome) ? null : nome.Trim(), mostrado?.Bolso, mostrado?.Pingente, mostrado?.Fonte), mostrado), Sessao.Avisar);
+    }
+
+#if DEBUG && STREEMU_DEV
+    static WeakReference<MainActivity>? _doSandbox;
+
+    /// <summary>A tela principal aberta e à frente, para o sandbox abrir as insígnias nela; nula se o app não está na tela.</summary>
+    internal static MainActivity? NaTelaDoSandbox => _doSandbox != null && _doSandbox.TryGetTarget(out var a) && a._visivel && !a.IsFinishing && !a.IsDestroyed ? a : null;
+
+    protected override void OnPostResume() { base.OnPostResume(); _doSandbox = new(this); }
+
+    /// <summary>Abre a insígnia grande da própria conta (nulo se deu certo, ou o motivo).</summary>
+    internal string? SandboxAbrirInsignia(string id)
+    {
+        FicharioDoApp.Garantir(this);
+        if (!FicharioDoApp.Liberado) return "O fichário desta conta ainda não chegou (ou não tem insígnias ligadas).";
+        PalcoDaInsignia.DoSandbox?.Fechar();
+        AbrirInsigniaDe(id, null);
+        return null;
+    }
+
+    /// <summary>Abre a revelação com estes ids, sem depender de serem novos.</summary>
+    internal string? SandboxRevelar(IReadOnlyList<string> ids)
+    {
+        FicharioDoApp.Garantir(this);
+        if (FicharioDoApp.Meu is not { } dono || !FicharioDoApp.Liberado) return "O fichário desta conta ainda não chegou (ou não tem insígnias ligadas).";
+        PalcoDaInsignia.DoSandbox?.Fechar();
+        Revelar(ids, dono);
+        return null;
+    }
+#endif
 }

@@ -17,7 +17,7 @@ enum FaseDaPeca { Esperando, Tocando, Erro }
 /// Uma live inteira, do pedido à imagem (spec 003): o "quero_assistir" pela sala, o túnel, o relay local, o SRT, o demux, o decodificador, o som, os
 /// números e os eventos de telemetria daquela live. O player pode ter até quatro peças; cada uma tem a própria ligação (sessão), então o "parar" de
 /// uma não derruba as outras. A tela só mostra o estado (<see cref="Fase"/>, <see cref="Titulo"/>) e dá a Surface; nada aqui mexe em view.
-/// Uso: <c>var p = new PecaDoPlayer(this, RunOnUiThread, conta, apelido, sala, jogo, qualidade, desde, null); p.Iniciar();</c>
+/// Uso: <c>var p = new PecaDoPlayer(this, RunOnUiThread, conta, apelido, jogo, qualidade, desde, null, grupo); p.Iniciar();</c>
 /// </summary>
 sealed partial class PecaDoPlayer
 {
@@ -40,6 +40,8 @@ sealed partial class PecaDoPlayer
     public string Qualidade { get; }
     public long Desde { get; }
     public string? CodigoTeste { get; }
+    /// <summary>O grupo da live: o de quem abriu (nulo = o aberto) até o pedido achar a live; depois, o da sala por onde ela foi pedida. Trocar de grupo no app não mexe.</summary>
+    public string? GrupoId { get; private set; }
     /// <summary>Posição desta peça no player e quantas peças há, só para a telemetria (a série assistir.csv separa as peças).</summary>
     public int Indice { get; set; }
     public Func<int> Quantas { get; set; } = () => 1;
@@ -96,9 +98,9 @@ sealed partial class PecaDoPlayer
     volatile int _srtSocket = Srt.Erro;
     string _termico = "";
 
-    public PecaDoPlayer(Context ctx, Action<Action> ui, string conta, string apelido, string jogo, string qualidade, long desde, string? codigoTeste)
+    public PecaDoPlayer(Context ctx, Action<Action> ui, string conta, string apelido, string jogo, string qualidade, long desde, string? codigoTeste, string? grupo = null)
     {
-        (_ctx, _ui, Conta, Apelido, Jogo, Qualidade, Desde, CodigoTeste) = (ctx, ui, conta, apelido, jogo, qualidade, desde, codigoTeste);
+        (_ctx, _ui, Conta, Apelido, Jogo, Qualidade, Desde, CodigoTeste, GrupoId) = (ctx, ui, conta, apelido, jogo, qualidade, desde, codigoTeste, grupo);
         lock (Vivas) Vivas.Add(this);
         PrepararReacoes();
     }
@@ -145,7 +147,7 @@ sealed partial class PecaDoPlayer
         try
         {
             var link = _link;
-            if (!_tocando || _fechando || link == null || CodigoTeste != null || Sessao.Sala is not { Connected: true } sala) return;
+            if (!_tocando || _fechando || link == null || CodigoTeste != null || Sessao.SalaPara(GrupoId, link.PeerId) is not { Connected: true } sala) return;
             if (_ctx.GetSystemService(Context.DisplayService) is not Android.Hardware.Display.DisplayManager dm) return;
             float taxa = dm.GetDisplay(0)?.RefreshRate ?? 0;
             int hz = (int)Math.Round(taxa);
@@ -267,15 +269,24 @@ sealed partial class PecaDoPlayer
         _pedindo = true;   // um toque a mais durante o await abriria uma segunda ligação e o "aceito" da primeira seria descartado
         int tentativa = ++_tentativa;
         EncerrarLigacao(avisar: true);
-        // a sala pode estar voltando (depois de trocar de rede ela cai e reconecta em ~3 s): espera até 15 s antes de desistir
-        var sala = Sessao.Sala;
-        if (sala is not { Connected: true })
+        // as salas podem estar voltando (depois de trocar de rede caem e reconectam em ~3 s): espera até 15 s antes de desistir.
+        // A live que acabou ainda pode estar numa lista: a nova, de qualquer grupo, ganha dela
+        (string GrupoId, GroupRoom Sala, LiveInfo Live)? Procurar() => Sessao.LiveDe(Conta, GrupoId, _streamQueAcabou) ?? Sessao.LiveDe(Conta, GrupoId);
+        var achada = Procurar();
+        if (achada == null && Sessao.FaltaVer(GrupoId))
         {
             Esperando("Reconectando ao grupo...");
-            for (int i = 0; i < 150 && !_fechando && (sala = Sessao.Sala) is not { Connected: true }; i++) await Task.Delay(100);
+            for (int i = 0; i < 150 && !_fechando && (achada = Procurar()) == null && Sessao.FaltaVer(GrupoId); i++) await Task.Delay(100);
         }
-        if (sala is not { Connected: true }) { _pedindo = false; Esperando("Sem conexão com o grupo.", sala?.Status ?? "", erro: true); return; }
-        if (sala.Friends.FirstOrDefault(f => f.Id == Conta)?.Live is not { } live) { _pedindo = false; Esperando($"{Apelido} não está mais ao vivo.", "", erro: true); return; }
+        if (achada is not { } onde)
+        {
+            _pedindo = false;
+            if (!Sessao.AlgumaSalaConectada) Esperando("Sem conexão com o grupo.", Sessao.Sala?.Status ?? "", erro: true);
+            else Esperando($"{Apelido} não está mais ao vivo.", "", erro: true);
+            return;
+        }
+        var (grupo, sala, live) = onde;
+        GrupoId = grupo;
         Esperando("Preparando a conexão...");
         _streamAssistida = live.StreamId;
         string sid = IdAleatorio(12);
@@ -353,13 +364,21 @@ sealed partial class PecaDoPlayer
     public void AoMudarSala()
     {
         if (VoltaAcompanhada()) return;
-        if (CodigoTeste != null || _link == null || Sessao.Sala is not { Connected: true } sala) return;
-        if (sala.Friends.FirstOrDefault(f => f.Id == Conta)?.Live == null)
+        if (CodigoTeste != null || _link == null) return;
+        var sala = Sessao.SalaDoGrupo(GrupoId);
+        if (sala is { Connected: false }) return;
+        if (sala?.Find(Conta)?.Live != null) return;
+        // a mesma live pode seguir noutro grupo em comum (o PC transmite para todos): passa a valer a sala dele
+        if (Sessao.LiveDe(Conta, GrupoId) is { } outra && outra.Live.StreamId == _streamAssistida) { GrupoId = outra.GrupoId; return; }
+        if (sala == null)
         {
-            EncerrarLigacao(avisar: false);
-            MarcarLiveTerminada();
-            Esperando($"A live de {Apelido} terminou.", Acompanhar.ServicoDeAcompanhar.TextoDaVolta(Conta), erro: true);
+            EncerrarLigacao(avisar: true);
+            Esperando("Você não está mais no grupo desta live.", "", erro: true);
+            return;
         }
+        EncerrarLigacao(avisar: false);
+        MarcarLiveTerminada();
+        Esperando($"A live de {Apelido} terminou.", Acompanhar.ServicoDeAcompanhar.TextoDaVolta(Conta), erro: true);
     }
 
     /// <summary>Quando a live desta peça acabou (a janela segue aberta com o aviso), para o "Continuar assistindo" saber se ainda está no prazo (spec 038).</summary>
@@ -374,13 +393,12 @@ sealed partial class PecaDoPlayer
 
     /// <summary>
     /// "Continuar assistindo" (spec 038): o amigo acompanhado fechou a live e abriu outra enquanto esta janela seguia aberta com o aviso. Pede de novo, e o
-    /// <see cref="AssistirAsync"/> já pega a live nova da sala. Sem isto o celular ficava parado no aviso e nunca entrava sozinho.
+    /// <see cref="AssistirAsync"/> já pega a live nova, no grupo em que ela aparecer. Sem isto o celular ficava parado no aviso e nunca entrava sozinho.
     /// </summary>
     bool VoltaAcompanhada()
     {
         if (LiveTerminouEm is not { } fim || _fechando || CodigoTeste != null) return false;
-        if (Sessao.Sala is not { Connected: true } sala || sala.Friends.FirstOrDefault(f => f.Id == Conta)?.Live is not { } live) return false;
-        if (live.StreamId == _streamQueAcabou) return false;   // a live que acabou ainda na lista da sala: esperar a nova
+        if (Sessao.LiveDe(Conta, GrupoId, _streamQueAcabou) == null) return false;   // a live que acabou não conta: esperar a nova
         if (!Acompanhar.ServicoDeAcompanhar.PrazoVale(Conta, fim)) return false;
         LiveTerminouEm = null;
         Streemu.Util.Log.Info($"[{Apelido}] Continuar assistindo: ele voltou ao vivo dentro do prazo; entrando de novo.");
@@ -430,7 +448,7 @@ sealed partial class PecaDoPlayer
         if (link == null) return;
         _reacoes.Soltar();
         FimDaLive(motivo ?? (avisar ? "pedido_de_novo" : "fim"));
-        if (avisar && Sessao.Sala is { } sala) _ = sala.SendTo(link.PeerId, new JsonObject { ["tipo"] = "parar", ["sessao"] = link.SessionId });
+        if (avisar && Sessao.SalaPara(GrupoId, link.PeerId) is { } sala) _ = sala.SendTo(link.PeerId, new JsonObject { ["tipo"] = "parar", ["sessao"] = link.SessionId });
         if (_tunel == link.Tunnel) { _tunel = null; _relay = null; }
         // depois que o SRT largar o relay: fechar agora faria o laço tentar o relay morto, que é o que ele já faz ao perder a conexão
         _ = Task.Delay(300).ContinueWith(_ => link.Dispose());
@@ -459,7 +477,7 @@ sealed partial class PecaDoPlayer
         _reacoes.Desligar();
         FimDaLive("fechou o player");
         var link = Interlocked.Exchange(ref _link, null);
-        var sala = Sessao.Sala;
+        var sala = link != null ? Sessao.SalaPara(GrupoId, link.PeerId) : null;
         Decodificador? dec; Som? som;
         lock (_midia) { dec = _dec; _decFechando = dec; _dec = null; som = _som; _som = null; }
         dec?.Interromper();

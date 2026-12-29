@@ -80,7 +80,7 @@ static class Aparelho
     };
 
     /// <summary>
-    /// A WebView decide se a insígnia grande roda o motor (120+) ou fica na arte parada. Ela se atualiza pela Play Store, separada do Android,
+    /// A WebView (120+) e a memória (3 GB) decidem se a insígnia grande roda o motor ou fica na arte parada (<c>motor_insignias</c>). Ela se atualiza pela Play Store, separada do Android,
     /// então só o número diz quantos do grupo ficam sem o holográfico (decisão de 2026-12-21: adaptar o motor só se esse número aparecer).
     /// </summary>
     static JsonObject? WebViewDoAparelho()
@@ -89,7 +89,7 @@ static class Aparelho
         {
             var p = Android.Webkit.WebView.CurrentWebViewPackage;
             if (p == null) return new JsonObject { ["presente"] = false, ["motor_insignias"] = false };
-            return new JsonObject { ["presente"] = true, ["pacote"] = p.PackageName, ["versao"] = p.VersionName, ["motor_insignias"] = Streemu.Proto.Ui.CartaDoMotor.Disponivel() };
+            return new JsonObject { ["presente"] = true, ["pacote"] = p.PackageName, ["versao"] = p.VersionName, ["motor_insignias"] = Streemu.Proto.Ui.CartaDoMotor.Disponivel(Android.App.Application.Context) };
         }
         catch (Exception) { return null; } // telemetria nunca derruba nada
     }

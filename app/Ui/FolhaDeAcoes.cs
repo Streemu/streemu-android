@@ -11,8 +11,8 @@ namespace Streemu.Proto.Ui;
 sealed record AcaoDaFolha(int Icone, string Texto, Action Executar, bool Perigosa = false, bool Marcada = false);
 
 /// <summary>
-/// O menu de ações do app: uma folha que sobe da borda de baixo, nas cores do tema (claro e escuro), no lugar do PopupMenu do Android, que sai com a cara do
-/// sistema. Toque fora ou numa ação fecha. Tem de ser chamada da thread da tela.
+/// O menu de ações do app: uma folha que sobe da borda de baixo, nas cores da tela (claro e escuro; no player, sempre a escura), no lugar do PopupMenu do Android, que sai com a cara do
+/// sistema. Toque fora ou numa ação fecha. Sobre o vídeo é translúcida, como a <see cref="CaixaDoApp"/>. Tem de ser chamada da thread da tela.
 /// Uso: <c>FolhaDeAcoes.Mostrar(this, "Sua foto de perfil", new[] { new AcaoDaFolha(Resource.Drawable.ic_imagem, "Escolher foto ou GIF", Escolher) });</c>
 /// </summary>
 static class FolhaDeAcoes
@@ -20,7 +20,7 @@ static class FolhaDeAcoes
     const int LarguraMaximaDp = 560, RaioDp = 24;
 
     /// <param name="detalhe">Uma linha só de leitura debaixo do título (ex.: "Adicionado por Fulano").</param>
-    public static void Mostrar(Activity tela, string titulo, IReadOnlyList<AcaoDaFolha> acoes, string? detalhe = null)
+    public static Dialog Mostrar(Activity tela, string titulo, IReadOnlyList<AcaoDaFolha> acoes, string? detalhe = null)
     {
         var dialogo = new Dialog(tela);
         dialogo.RequestWindowFeature((int)WindowFeatures.NoTitle);
@@ -29,8 +29,10 @@ static class FolhaDeAcoes
         var janela = dialogo.Window!;
         janela.SetBackgroundDrawable(new ColorDrawable(Color.Transparent));
         janela.SetGravity(GravityFlags.Bottom);
+        CaixaDoApp.Escurecer(tela, janela);
         janela.SetLayout(Math.Min(Tema.Dp(tela, LarguraMaximaDp), tela.Resources!.DisplayMetrics!.WidthPixels), ViewGroup.LayoutParams.WrapContent);
         dialogo.Show();
+        return dialogo;
     }
 
     static View Montar(Activity tela, string titulo, string? detalhe, IReadOnlyList<AcaoDaFolha> acoes, Action fechar)
@@ -40,12 +42,13 @@ static class FolhaDeAcoes
         folha.SetPadding(0, Tema.Dp(tela, 10), 0, Tema.Dp(tela, 8));
         folha.SetOnApplyWindowInsetsListener(new MargemDeBaixo(Tema.Dp(tela, 8)));
         folha.AddView(Puxador(tela), new LinearLayout.LayoutParams(Tema.Dp(tela, 36), Tema.Dp(tela, 4)) { Gravity = GravityFlags.CenterHorizontal });
-        var cabecalho = Tema.Texto(tela, titulo, 15, Tema.TextoApagado, negrito: true);
+        var p = Paleta.De(tela);
+        var cabecalho = Tema.Texto(tela, titulo, 15, p.TextoApagado, negrito: true);
         cabecalho.SetPadding(Tema.Dp(tela, 20), Tema.Dp(tela, 14), Tema.Dp(tela, 20), Tema.Dp(tela, 6));
         folha.AddView(cabecalho);
         if (detalhe != null)
         {
-            var linha = Tema.Texto(tela, detalhe, 13, Tema.TextoApagado);
+            var linha = Tema.Texto(tela, detalhe, 13, p.TextoApagado);
             linha.SetPadding(Tema.Dp(tela, 20), 0, Tema.Dp(tela, 20), Tema.Dp(tela, 6));
             folha.AddView(linha);
         }
@@ -67,32 +70,37 @@ static class FolhaDeAcoes
     }
 
     /// <summary>Cartão com os cantos de cima redondos e o fio da borda: a mesma pele dos cartões do app, colada embaixo.</summary>
-    static Drawable FundoDaFolha(Context c)
+    static Drawable FundoDaFolha(Activity c)
     {
         float r = Tema.Dp(c, RaioDp);
         var fundo = new GradientDrawable();
-        fundo.SetColor(Tema.Cartao);
+        fundo.SetColor(CaixaDoApp.Fundo(c));
         fundo.SetCornerRadii(new[] { r, r, r, r, 0f, 0f, 0f, 0f });
-        fundo.SetStroke(Tema.Dp(c, 1), Tema.Borda);
+        fundo.SetStroke(Tema.Dp(c, 1), Paleta.De(c).Borda);
         return fundo;
     }
 
-    static View Puxador(Context c) => new(c) { Background = Tema.Forma(c, Tema.Borda, 2) };
+    static View Puxador(Context c) => new(c) { Background = Tema.Forma(c, Paleta.De(c).Borda, 2) };
 
     static View Linha(Activity tela, AcaoDaFolha acao, Action fechar)
     {
-        var cor = acao.Perigosa ? Tema.Erro : Tema.CorTexto;
+        var p = Paleta.De(tela);
+        var cor = acao.Perigosa ? p.Erro : p.CorTexto;
         var linha = Tema.Linha(tela);
         linha.SetPadding(Tema.Dp(tela, 20), 0, Tema.Dp(tela, 20), 0);
         linha.SetMinimumHeight(Tema.Dp(tela, 56));
-        linha.Background = Tema.Tocavel(tela, Tema.Cartao, 0);
+        linha.Background = Tema.Tocavel(tela, Color.Transparent, 0);   // o fundo é o da folha (translúcido no player)
         linha.Clickable = true;
         linha.Click += (_, _) => { fechar(); acao.Executar(); };
-        linha.AddView(Tema.Icone(tela, acao.Icone, acao.Perigosa ? Tema.Erro : Tema.DestaqueSuave));
+        linha.AddView(Tema.Icone(tela, acao.Icone, acao.Perigosa ? p.Erro : p.DestaqueSuave));
         var texto = Tema.Texto(tela, acao.Texto, 16, cor);
         texto.SetPadding(Tema.Dp(tela, 16), 0, 0, 0);
         linha.AddView(texto, Tema.Lp(0, Tema.Ajusta, 1));
-        if (acao.Marcada) linha.AddView(Tema.Icone(tela, Resource.Drawable.ic_check, Tema.DestaqueSuave));
+        if (acao.Marcada)
+        {
+            linha.AddView(Tema.Icone(tela, Resource.Drawable.ic_check, p.DestaqueSuave));
+            linha.Selected = true;   // o leitor de tela diz qual é a escolha de agora
+        }
         return linha;
     }
 

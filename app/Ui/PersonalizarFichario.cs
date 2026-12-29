@@ -10,7 +10,7 @@ namespace Streemu.Proto.Ui;
 /// <summary>
 /// "Personalizar o fichário": o tipo (couro, tecido, fosco), a cor (as 8 da paleta) e o nome que os amigos veem, num pedido só (<c>POST /conta/fichario-visual</c>).
 /// Tocar de novo na escolha atual volta ao padrão daquele item. Só mexe na caixa: quem grava é <c>aoSalvar</c>, que devolve nulo se deu certo ou a frase de erro (a caixa fica aberta e a mostra).
-/// Ex.: <c>PersonalizarFichario.Mostrar(this, FicharioDoApp.Meu?.Visual, FicharioDoApp.DefinirVisualAsync)</c>
+/// Ex.: <c>PersonalizarFichario.Mostrar(this, FicharioDoApp.Meu?.Visual, (tipo, cor, nome) => ...)</c>
 /// </summary>
 static class PersonalizarFichario
 {

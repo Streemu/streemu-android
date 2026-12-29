@@ -29,7 +29,7 @@ static partial class Telas
         var v = Tema.Texto(c, contagem == null ? t : $"{t} · {contagem}", 14, Tema.DestaqueSuave, negrito: true);
         v.LetterSpacing = 0.02f;
         v.SetPadding(0, Tema.Dp(c, 20), 0, Tema.Dp(c, 10));
-        return v;
+        return Tema.Titulo(v);
     }
 
     /// <summary>A sala ainda não conectou (ou caiu e está voltando): o motivo em uma linha, com um indicador de espera.</summary>
@@ -49,9 +49,12 @@ static partial class Telas
         var col = Tema.Coluna(c);
         col.SetGravity(GravityFlags.Center);
         col.SetPadding(Tema.Dp(c, 32), Tema.Dp(c, 64), Tema.Dp(c, 32), 0);
-        var giro = new ProgressBar(c) { Indeterminate = true };
-        giro.IndeterminateTintList = Android.Content.Res.ColorStateList.ValueOf(Tema.Destaque);
-        col.AddView(giro, Tema.Lp(Tema.Dp(c, 40), Tema.Dp(c, 40)));
+        if (!Sessao.SalaAcabou)   // a que acabou não volta sozinha: só o motivo
+        {
+            var giro = new ProgressBar(c) { Indeterminate = true };
+            giro.IndeterminateTintList = Android.Content.Res.ColorStateList.ValueOf(Tema.DestaqueSuave);
+            col.AddView(giro, Tema.Lp(Tema.Dp(c, 40), Tema.Dp(c, 40)));
+        }
         var t = Tema.Texto(c, sala?.Status ?? (Sessao.AguardandoAtualizacao ? "Procurando atualização…" : "Escolha um grupo."), 15, Tema.TextoApagado);
         t.Gravity = GravityFlags.Center;
         t.SetPadding(0, Tema.Dp(c, 16), 0, 0);
@@ -59,21 +62,26 @@ static partial class Telas
         return col;
     }
 
+    // o que a pessoa abriu nos avisos compactos: os avisos são refeitos a cada mudança da sala, e o que foi aberto continua aberto
+    static string? _notasAbertas;       // a versão cujas novidades foram abertas
+    static bool _diagnosticoAberto;
+
     internal static View AvisoDaAtualizacao(Context c, VersaoDisponivel nova)
     {
         var cartao = Tema.Coluna(c);
-        cartao.Background = Tema.Forma(c, Tema.Selecionado, 16);
+        cartao.Background = Tema.Forma(c, Tema.Selecionado, Tema.RaioCartao);
         cartao.SetPadding(Tema.Dp(c, 16), Tema.Dp(c, 14), Tema.Dp(c, 16), Tema.Dp(c, 12));
         cartao.LayoutParameters = new LinearLayout.LayoutParams(Tema.Cheio, Tema.Ajusta) { TopMargin = Tema.Dp(c, 12) };
-        cartao.AddView(Tema.Texto(c, $"Versão nova · {nova.Versao}", 16, negrito: true));
+        var topo = Tema.Linha(c);
+        topo.AddView(Tema.Selo(c, "NOVA", Tema.SeloFundo, Tema.SeloTexto));
+        var titulo = Tema.Titulo(Tema.Texto(c, $"Versão {nova.Versao}", 16, negrito: true));
+        titulo.SetPadding(Tema.Dp(c, 8), 0, 0, 0);
+        topo.AddView(titulo, Tema.Lp(0, Tema.Ajusta, 1));
+        cartao.AddView(topo);
         if (nova.Obrigatoria)
             cartao.AddView(Tema.Texto(c, "Atualize para entrar na sala do grupo.", 14, Tema.DestaqueSuave));
         if (!string.IsNullOrWhiteSpace(nova.Notas))
-        {
-            var notas = Tema.Texto(c, nova.Notas, 14, Tema.TextoApagado);
-            notas.SetPadding(0, Tema.Dp(c, 8), 0, Tema.Dp(c, 10));
-            cartao.AddView(notas);
-        }
+            TextoRecolhido(c, cartao, System.Text.RegularExpressions.Regex.Replace(nova.Notas, "(?m)^- ", "• "), "O que mudou?", _notasAbertas == nova.Versao, () => _notasAbertas = nova.Versao, linhas: 0);
         var botoes = Tema.Linha(c, GravityFlags.CenterVertical | GravityFlags.End);
         if (!nova.Obrigatoria)
         {
@@ -86,8 +94,38 @@ static partial class Telas
         atualizar.Enabled = !Atualizacao.Ocupado;
         atualizar.Click += (_, _) => Atualizacao.Atualizar();
         botoes.AddView(atualizar, new LinearLayout.LayoutParams(Tema.Ajusta, Tema.Ajusta) { LeftMargin = Tema.Dp(c, 8) });
-        cartao.AddView(botoes);
+        cartao.AddView(botoes, new LinearLayout.LayoutParams(Tema.Cheio, Tema.Ajusta) { TopMargin = Tema.Dp(c, 8) });
         return cartao;
+    }
+
+    /// <summary>
+    /// Um texto longo recolhido em <paramref name="linhas"/> linhas (0: só o rótulo), com o <paramref name="rotulo"/> que o abre no lugar. <paramref name="aberto"/> é o que quem chama guardou;
+    /// <paramref name="abrir"/> guarda o toque.
+    /// </summary>
+    static void TextoRecolhido(Context c, LinearLayout coluna, string texto, string rotulo, bool aberto, Action abrir, int linhas = 2)
+    {
+        var t = Tema.Texto(c, texto, 14, Tema.TextoApagado);
+        t.SetPadding(0, Tema.Dp(c, 8), 0, 0);
+        coluna.AddView(t);
+        if (aberto) return;
+        t.SetMaxLines(Math.Max(1, linhas));
+        if (linhas == 0) t.Visibility = ViewStates.Gone;
+        t.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
+        var mais = Tema.Texto(c, rotulo, 14, Tema.DestaqueSuave, negrito: true);
+        mais.Gravity = GravityFlags.CenterVertical;
+        mais.SetMinHeight(Tema.Dp(c, 48));
+        mais.Background = Tema.Tocavel(c, Color.Transparent, Tema.RaioPeca);
+        mais.Clickable = true;
+        mais.Focusable = true;
+        mais.Click += (_, _) =>
+        {
+            abrir();
+            t.Visibility = ViewStates.Visible;
+            t.SetMaxLines(int.MaxValue);
+            t.Ellipsize = null;
+            mais.Visibility = ViewStates.Gone;
+        };
+        coluna.AddView(mais, Tema.Lp(Tema.Ajusta, Tema.Ajusta));
     }
 
     /// <summary>
@@ -97,20 +135,18 @@ static partial class Telas
     static View AvisoDoDiagnostico(Context c)
     {
         var k = Tema.Coluna(c);
-        k.Background = Tema.Forma(c, Tema.Selecionado, 16);
+        k.Background = Tema.Forma(c, Tema.Selecionado, Tema.RaioCartao);
         k.SetPadding(Tema.Dp(c, 16), Tema.Dp(c, 14), Tema.Dp(c, 16), Tema.Dp(c, 12));
         var lp = Tema.Lp(Tema.Cheio, Tema.Ajusta);
         lp.TopMargin = Tema.Dp(c, 12);
         k.LayoutParameters = lp;
         var linha = Tema.Linha(c);
         linha.AddView(Tema.Icone(c, Resource.Drawable.ic_info, Tema.DestaqueSuave, 20));
-        var t = Tema.Texto(c, "Sobre o diagnóstico", 15, negrito: true);
+        var t = Tema.Titulo(Tema.Texto(c, "Sobre o diagnóstico", 16, negrito: true));
         t.SetPadding(Tema.Dp(c, 8), 0, 0, 0);
         linha.AddView(t);
         k.AddView(linha);
-        var d = Tema.Texto(c, Telemetria.TextoDoAviso, 14, Tema.TextoApagado);
-        d.SetPadding(0, Tema.Dp(c, 8), 0, Tema.Dp(c, 10));
-        k.AddView(d);
+        TextoRecolhido(c, k, Telemetria.TextoDoAviso, "Ler tudo", _diagnosticoAberto, () => _diagnosticoAberto = true);
         var botoes = Tema.Linha(c, GravityFlags.CenterVertical | GravityFlags.End);
         void Responder(bool ligar)
         {
@@ -119,18 +155,20 @@ static partial class Telas
             (k.Parent as ViewGroup)?.RemoveView(k);
         }
         var desligar = Tema.Botao(c, "Desligar", principal: false);
-        desligar.SetMinHeight(Tema.Dp(c, 44));
-        desligar.Background = Tema.Tocavel(c, Tema.Selecionado, 12);
+        desligar.SetMinHeight(Tema.Dp(c, 48));
+        desligar.Background = Tema.Tocavel(c, Tema.Selecionado, Tema.RaioBotao);
         desligar.SetTextColor(Tema.DestaqueSuave);
         desligar.Click += (_, _) => Responder(false);
         botoes.AddView(desligar);
         var ok = Tema.Botao(c, "Entendi");
-        ok.SetMinHeight(Tema.Dp(c, 44));
+        ok.SetMinHeight(Tema.Dp(c, 48));
         ok.Click += (_, _) => Responder(true);
         var lpOk = Tema.Lp(Tema.Ajusta, Tema.Ajusta);
         lpOk.LeftMargin = Tema.Dp(c, 8);
         botoes.AddView(ok, lpOk);
-        k.AddView(botoes, Tema.Lp(Tema.Cheio, Tema.Ajusta));
+        var lpBotoes = Tema.Lp(Tema.Cheio, Tema.Ajusta);
+        lpBotoes.TopMargin = Tema.Dp(c, 8);
+        k.AddView(botoes, lpBotoes);
         return k;
     }
 
@@ -165,12 +203,12 @@ static partial class Telas
         return col;
     }
 
-    /// <summary>O título grande do alto de uma aba ("Sua sala", "Grupos"), sem subtítulo (spec 002, decisão 3).</summary>
+    /// <summary>O título de uma subtela, ao lado do voltar (o das abas fica na barra de cima).</summary>
     static TextView TituloDaTela(Context c, string texto)
     {
-        var t = Tema.Texto(c, texto, 24, negrito: true);
+        var t = Tema.Texto(c, texto, 22, negrito: true);
         t.SetPadding(0, Tema.Dp(c, 8), 0, Tema.Dp(c, 4));
-        return t;
+        return Tema.Titulo(t);
     }
 
     /// <summary>Um ícone num quadrado de cantos redondos (o do cartão de transmitir e o de cada grupo).</summary>
@@ -192,7 +230,7 @@ static partial class Telas
     static LinearLayout Cartao(Context c)
     {
         var k = Tema.Coluna(c);
-        k.Background = Tema.Forma(c, Tema.Cartao, 16);
+        k.Background = Tema.Forma(c, Tema.Cartao, Tema.RaioCartao);
         k.ClipToOutline = true;
         k.SetPadding(0, Tema.Dp(c, 4), 0, Tema.Dp(c, 4));
         return k;
@@ -229,7 +267,7 @@ static partial class Telas
             textos.AddView(new NomeComRosto(c, n, rosto, Tema.Dp(c, 44), Tema.Dp(c, 44)), lpN);
         }
         else textos.AddView(n);
-        var e = Tema.Texto(c, MenuDoAmigo.Detalhe(conta, estado), 14, corEstado == Tema.AoVivo ? Tema.AoVivo : Tema.TextoApagado);
+        var e = Tema.Texto(c, MenuDoAmigo.Detalhe(conta, estado), 14, corEstado == Tema.AoVivo ? Tema.Erro : Tema.TextoApagado);   // o vermelho de texto, não o de fundo
         e.SetMaxLines(1); e.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
         textos.AddView(e);
         linha.AddView(textos, Tema.Lp(0, Tema.Ajusta, 1));
@@ -247,7 +285,7 @@ static partial class Telas
             linha.AddView(b);
             linha.Background = Tema.Tocavel(c, Tema.Cartao, 0);
             linha.Clickable = true;
-            linha.Click += (_, _) => tocar();
+            linha.Click += (_, _) => { Tema.Vibrar(linha, confirmar: true); tocar(); };
         }
         return linha;
     }
@@ -261,8 +299,9 @@ static partial class Telas
         b1.Click += (_, _) => criar();
         b2.Click += (_, _) => entrar();
         int vao = Tema.Dp(c, vertical ? 10 : 8);
-        var lp1 = vertical ? Tema.Lp(Tema.Cheio, Tema.Dp(c, 48)) : Tema.Lp(0, Tema.Dp(c, 48), 1);
-        var lp2 = vertical ? Tema.Lp(Tema.Cheio, Tema.Dp(c, 48)) : Tema.Lp(0, Tema.Dp(c, 48), 1);
+        // a altura mínima é do próprio botão: com a fonte grande o texto quebra em duas linhas, e lado a lado os dois ficam iguais
+        var lp1 = vertical ? Tema.Lp(Tema.Cheio, Tema.Ajusta) : Tema.Lp(0, Tema.Cheio, 1);
+        var lp2 = vertical ? Tema.Lp(Tema.Cheio, Tema.Ajusta) : Tema.Lp(0, Tema.Cheio, 1);
         if (vertical) lp2.TopMargin = vao; else lp2.LeftMargin = vao;
         caixa.AddView(b1, lp1);
         caixa.AddView(b2, lp2);
@@ -270,21 +309,24 @@ static partial class Telas
     }
 
     /// <summary>
-    /// Botão de 48 dp com ícone e texto, como os do mockup de Grupos: o principal é cheio (destaque), o outro só tem contorno.
+    /// Botão de 48 dp ou mais com ícone e texto, como os do mockup de Grupos: o principal é o degradê com costura, o outro só tem contorno.
     /// Ex.: <c>BotaoComIcone(c, "Criar grupo", Resource.Drawable.ic_criar_grupo, principal: true)</c>
     /// </summary>
     static LinearLayout BotaoComIcone(Context c, string texto, int icone, bool principal)
     {
         var b = Tema.Linha(c, GravityFlags.Center);
-        b.SetPadding(Tema.Dp(c, 10), 0, Tema.Dp(c, 10), 0);
-        b.Background = principal ? Tema.Tocavel(c, Tema.Destaque, 12) : Tema.Tocavel(c, Tema.Cartao, 12, Tema.Borda);
+        b.SetPadding(Tema.Dp(c, 10), Tema.Dp(c, 8), Tema.Dp(c, 10), Tema.Dp(c, 8));
+        b.SetMinimumHeight(Tema.Dp(c, 48));
+        b.Background = principal ? Tema.FundoPrincipal(c, Tema.RaioBotao) : Tema.Tocavel(c, Tema.Cartao, Tema.RaioBotao, Tema.BordaForte);
+        Tema.Responder(b);
         b.Clickable = true;
         b.Focusable = true;
         b.ContentDescription = texto;
         b.AddView(Tema.Icone(c, icone, principal ? Color.White : Tema.CorTexto, 18));
         var t = Tema.Texto(c, texto, 14, principal ? Color.White : Tema.CorTexto, negrito: true);
-        t.SetMaxLines(1);
+        t.SetMaxLines(2);
         t.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
+        t.Gravity = GravityFlags.Center;
         t.SetPadding(Tema.Dp(c, 8), 0, 0, 0);
         b.AddView(t);
         return b;

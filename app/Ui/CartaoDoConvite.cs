@@ -16,7 +16,7 @@ static partial class Telas
     public static LinearLayout CartaoDoConvite(Context c, Action conhecer, Action dispensar)
     {
         var cartao = Tema.Linha(c);
-        cartao.Background = Tema.Tocavel(c, Tema.Cartao, 16, Tema.Borda);
+        cartao.Background = Tema.Tocavel(c, Tema.Cartao, Tema.RaioCartao, Tema.Borda);
         cartao.Clickable = true;
         cartao.SetPadding(Tema.Dp(c, 12), Tema.Dp(c, 12), Tema.Dp(c, 4), Tema.Dp(c, 12));
         cartao.Click += (_, _) => conhecer();

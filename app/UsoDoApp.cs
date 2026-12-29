@@ -44,7 +44,7 @@ static class UsoDoApp
         if (Interlocked.Exchange(ref _emVoo, 1) == 1) return;   // um tique que demorou não se empilha
         try
         {
-            var sala = Sessao.Sala;
+            var sala = Sessao.SalaDoUso;   // um pulso só: é da conta, não do grupo
             Sessao.PassoDosEmotes(AlgoEmUso());
             bool pronto = Sessao.Iniciada && Sessao.Conta.TemConta && sala is { Connected: true };
             bool uso = pronto && (_pulso.Pendentes > 0 || AlgoEmUso());   // pendente precisa do passo a 1 s: é ele que manda o que sobrou quando o último recurso para
@@ -72,8 +72,8 @@ static class UsoDoApp
     }
 
     /// <summary>
-    /// A sala vai fechar (sair da conta ou trocar de grupo): manda o que acumulou, sem esperar o ritmo (como o Windows em <c>EnviarUsoAoSair</c>). Nunca lança; quem chama
-    /// fora da thread da tela espera o <see cref="Task"/> (curto) antes de fechar a sala.
+    /// As salas vão fechar (sair da conta, atualização obrigatória): manda o que acumulou, sem esperar o ritmo (como o Windows em <c>EnviarUsoAoSair</c>). Nunca lança; quem chama
+    /// fora da thread da tela espera o <see cref="Task"/> (curto) antes de fechar as salas.
     /// </summary>
     internal static Task EncerrarEEnviar(GroupRoom? sala)
     {

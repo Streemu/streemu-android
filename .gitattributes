@@ -12,4 +12,7 @@ LICENSE text eol=lf
 
 # copia exata do motor do Windows (scripts/sincronizar-motor.ps1): o hash e conferido em testes/Rede
 app/Insignias/motor/* -text
+app/Insignias/fichario/** -text
+# a fonte da pagina entra na saida acima: a mesma quebra de linha em qualquer PC, senao o hash muda
+web-fichario/** text eol=lf
 *.sh text eol=lf

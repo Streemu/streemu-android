@@ -10,7 +10,7 @@ namespace Streemu.Proto.Avisos;
 /// "Fulano está ao vivo": o pop-up de quando um amigo do grupo aberto começa a transmitir. A sala já traz quem está ao vivo; aqui só se decide se
 /// aquela live merece um aviso: de amigo (nunca a própria), começada agora há pouco (ao reconectar a sala a lista traz lives antigas, que não
 /// viram aviso), uma vez por live, e com o app fora da tela (na tela a pessoa já vê). Quando a live acaba o aviso some sozinho.
-/// Só vale para o grupo que está aberto: o app mantém uma sala por vez.
+/// Só vale para o grupo que está aberto (o app está ligado a todos, mas os avisos continuam só dele).
 /// </summary>
 static class AvisoDeLive
 {
@@ -26,6 +26,14 @@ static class AvisoDeLive
         var canal = new NotificationChannel(Canal, "Lives dos amigos", NotificationImportance.High) { Description = "Quando um amigo do seu grupo começa a transmitir." };
         canal.EnableVibration(true);
         ((NotificationManager)c.GetSystemService(Context.NotificationService)!).CreateNotificationChannel(canal);
+    }
+
+    /// <summary>Lives que já estavam no ar quando o grupo foi aberto: não são novidade, então não viram aviso.</summary>
+    public static void Conhecer(IEnumerable<Member> amigos)
+    {
+        lock (_trava)
+            foreach (var amigo in amigos)
+                if (amigo.Live is { } live) _jaAvisadas.Add(live.StreamId);
     }
 
     /// <summary>Chamado a cada mudança da sala. Ex.: <c>AvisoDeLive.Conferir(app, sala.Friends);</c></summary>

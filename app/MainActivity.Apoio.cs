@@ -19,7 +19,7 @@ public partial class MainActivity
     bool _entrouNaContaAgora;   // a conta foi aberta nesta execução (a abertura logo após o login não recebe convite guardado)
     long _conviteVisivelDesde;  // quando o cartão passou a ficar inteiro na tela; 0 = não está
 
-    bool HaLiveNoGrupo => Sessao.Sala?.Friends.Any(f => f.Live != null) == true;
+    bool HaLiveNoGrupo => Sessao.Lives.Count > 0;   // em qualquer grupo
     bool Transmitindo => ServicoTransmissao.AoVivo || ServicoTransmissao.Preparando;
     bool EmInicioSemSubtela => _aba == Aba.Inicio && _subtela == Subtela.Nenhuma;
 

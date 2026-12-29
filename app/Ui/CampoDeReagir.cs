@@ -13,23 +13,113 @@ using Streemu.Net;
 namespace Streemu.Proto.Ui;
 
 /// <summary>
-/// Onde se escreve para a live (spec 041): a carinha dos emotes (a smug da Mumu), até seis emojis de um toque (os que cabem), o campo e o enviar. O mesmo no player e na conversa de quem transmite; as cores são as da tela (<see cref="Paleta.De"/>).
+/// A carinha dos emotes (a smug da Mumu) e até seis emojis de um toque, lado a lado em partes iguais: a fileira do <see cref="CampoDeReagir"/> e a dos controles do
+/// player. Quem hospeda diz quantos botões cabem (<see cref="Caber"/>).
+/// </summary>
+sealed class FileiraDeReacoes : LinearLayout
+{
+    static readonly string[] Emojis = ["👍", "😂", "😮", "❤️", "🔥", "👏"];
+    public const int Alvo = 48;
+
+    readonly List<View> _emojis = [];
+    readonly BotaoDeEmote _mumu;
+    bool _aberta;
+
+    /// <param name="emotes">O toque na carinha.</param>
+    /// <param name="mandar">O toque num emoji, com ele.</param>
+    public FileiraDeReacoes(Context c, System.Action emotes, Action<string> mandar) : base(c)
+    {
+        Orientation = Android.Widget.Orientation.Horizontal;
+        SetGravity(GravityFlags.CenterVertical);
+        _mumu = new BotaoDeEmote(c, Tema.Dp(c, 32));
+        _mumu.Click += (_, _) => emotes();
+        MarcarMumu(false);
+        AddView(_mumu, Tema.Lp(0, Tema.Dp(c, Alvo), 1));
+        using var pinta = new Paint();
+        // aparelho antigo sem o desenho mostraria um quadrado: o emoji não é oferecido
+        foreach (string e in Emojis.Where(e => pinta.HasGlyph(e)))
+        {
+            var b = Tema.Texto(c, e, 24);
+            b.SetTextSize(Android.Util.ComplexUnitType.Dip, 24);   // o alvo é fixo: a letra grande do sistema cortaria o emoji
+            b.Gravity = GravityFlags.Center;
+            b.SetIncludeFontPadding(false);
+            b.Background = Tema.Tocavel(c, Color.Transparent, 24);
+            b.Clickable = b.Focusable = true;
+            b.ContentDescription = "Mandar " + e;
+            string emoji = e;
+            b.Click += (_, _) => mandar(emoji);
+            _emojis.Add(b);
+            AddView(b, Tema.Lp(0, Tema.Dp(c, Alvo), 1));
+        }
+    }
+
+    /// <summary>Os botões da fileira inteira: a carinha e os emojis que o aparelho sabe desenhar.</summary>
+    public int Quantos => _emojis.Count + 1;
+
+    /// <summary>Tela muito estreita: menos emojis, nunca alvos menores; a carinha da Mumu fica.</summary>
+    public void Caber(int botoes)
+    {
+        for (int i = 0; i < _emojis.Count; i++)
+        {
+            var ver = i < botoes - 1 ? ViewStates.Visible : ViewStates.Gone;
+            if (_emojis[i].Visibility != ver) _emojis[i].Visibility = ver;
+        }
+    }
+
+    /// <summary>A carinha acesa enquanto o menu dos emotes está aberto.</summary>
+    public void MarcarMumu(bool aberta)
+    {
+        _aberta = aberta;
+        _mumu.Background = Tema.Tocavel(Context!, aberta ? Paleta.De(Context!).Campo : Color.Transparent, 24);
+        string quais = Sessao.Emotes.MenuDosGrupos.Count > 0 ? "os emotes" : "os emotes da Mumu";
+        _mumu.ContentDescription = (aberta ? "Fechar " : "Abrir ") + quais;
+    }
+
+    // a smug, enquanto estiver no menu; senão o primeiro que já tem imagem
+    static Emote? CaraDoBotao()
+    {
+        var menu = Sessao.Emotes.Menu;
+        return menu.FirstOrDefault(e => e.Nome == "smug") ?? menu.FirstOrDefault(e => Sessao.ServicoDosEmotes.Pronto(e, ParteDoEmote.P)) ?? menu.FirstOrDefault();
+    }
+
+    void AoMudarEmotes()
+    {
+        _mumu.Definir(CaraDoBotao());
+        _mumu.Refazer();
+        MarcarMumu(_aberta);
+    }
+
+    protected override void OnAttachedToWindow()
+    {
+        base.OnAttachedToWindow();
+        ImagensDosEmotes.Mudaram += AoMudarEmotes;
+        AoMudarEmotes();
+    }
+
+    protected override void OnDetachedFromWindow()
+    {
+        ImagensDosEmotes.Mudaram -= AoMudarEmotes;
+        base.OnDetachedFromWindow();
+    }
+}
+
+/// <summary>
+/// Onde se escreve para a live (spec 041): a fileira das reações (<see cref="FileiraDeReacoes"/>), o campo e o enviar. O mesmo no player e na conversa de quem transmite; as cores são as da tela (<see cref="Paleta.De"/>).
 /// Os emojis mandam sem abrir o teclado; o teclado só abre quando a pessoa toca no campo. Com largura de sobra (deitado, tablet) vira uma linha só, porque ali a altura é o que falta.
 /// A carinha abre o menu dos emotes (spec 061: os globais e os dos grupos) dentro do próprio campo, no lugar do teclado; quem usa esta peça liga o Voltar a <see cref="Voltar"/>.
 /// Uso: <c>var campo = new CampoDeReagir(this, texto =&gt; peca.Reagir(texto));</c>
 /// </summary>
 sealed class CampoDeReagir : LinearLayout
 {
-    static readonly string[] Emojis = ["👍", "😂", "😮", "❤️", "🔥", "👏"];
-    const int Alvo = 48, LarguraDeUmaLinha = 600, AbrirTecladoMs = 700, OlharTecladoMs = 250;
+    const int Alvo = FileiraDeReacoes.Alvo, LarguraDeUmaLinha = 600, AbrirTecladoMs = 700, OlharTecladoMs = 250;
 
     readonly Func<string, string?> _enviar;
-    readonly LinearLayout _fila, _escrita, _linhas;
+    readonly LinearLayout _escrita, _linhas;
+    readonly FileiraDeReacoes _fila;
     readonly TextView _recusa;
     readonly EditText _campo;
-    readonly List<View> _emojis = [];
     readonly ImageView? _olho;
-    readonly BotaoDeEmote _mumu;
+    readonly bool _translucido;
     GradeDeEmotes? _grade;   // só nasce quando abrem: são dezenas de imagens
     const string DicaPadrao = "Mande uma mensagem";
     string _dica = DicaPadrao;
@@ -44,9 +134,11 @@ sealed class CampoDeReagir : LinearLayout
 
     /// <param name="enviar">Nulo = foi; senão a frase da recusa, e o texto continua no campo.</param>
     /// <param name="mostrarMensagens">Se dado, a fila ganha o olho que esconde ou mostra as mensagens sobre o vídeo.</param>
-    public CampoDeReagir(Context c, Func<string, string?> enviar, Action<bool>? mostrarMensagens = null) : base(c)
+    /// <param name="translucido">Sobre o vídeo, no player: a caixa e o menu dos emotes deixam a live aparecer. O fundo da faixa é de quem hospeda.</param>
+    public CampoDeReagir(Context c, Func<string, string?> enviar, Action<bool>? mostrarMensagens = null, bool translucido = false) : base(c)
     {
         _enviar = enviar;
+        _translucido = translucido;
         _vigiaDoTeclado = new Java.Lang.Runnable(VigiarTeclado);
         var p = Paleta.De(c);
         Orientation = Android.Widget.Orientation.Vertical;
@@ -54,31 +146,13 @@ sealed class CampoDeReagir : LinearLayout
         _recusa.SetPadding(Tema.Dp(c, 12), 0, Tema.Dp(c, 12), Tema.Dp(c, 4));
         _recusa.AccessibilityLiveRegion = AccessibilityLiveRegion.Polite;
         _recusa.Visibility = ViewStates.Gone;
+        // a frase de aviso sobre o vídeo precisa de um fundo mais escuro que o da faixa para se ler
+        if (translucido) _recusa.Background = Tema.Forma(c, Color.Argb(150, 0, 0, 0), 10);
         AddView(_recusa);
         _linhas = new LinearLayout(c);
         AddView(_linhas, new LayoutParams(Tema.Cheio, Tema.Ajusta));
 
-        _fila = Tema.Linha(c);
-        _mumu = new BotaoDeEmote(c, Tema.Dp(c, 32));
-        _mumu.Click += (_, _) => { if (!FecharGrade()) AbrirGrade(); };
-        MarcarMumu(false);
-        _fila.AddView(_mumu, Tema.Lp(0, Tema.Dp(c, Alvo), 1));
-        using var pinta = new Paint();
-        // aparelho antigo sem o desenho mostraria um quadrado: o emoji não é oferecido
-        foreach (string e in Emojis.Where(e => pinta.HasGlyph(e)))
-        {
-            var b = Tema.Texto(c, e, 24);
-            b.SetTextSize(Android.Util.ComplexUnitType.Dip, 24);   // o alvo é fixo: a letra grande do sistema cortaria o emoji
-            b.Gravity = GravityFlags.Center;
-            b.SetIncludeFontPadding(false);
-            b.Background = Tema.Tocavel(c, Color.Transparent, 24);
-            b.Clickable = b.Focusable = true;
-            b.ContentDescription = "Mandar " + e;
-            string emoji = e;
-            b.Click += (_, _) => Mandar(emoji);
-            _emojis.Add(b);
-            _fila.AddView(b, Tema.Lp(0, Tema.Dp(c, Alvo), 1));
-        }
+        _fila = new FileiraDeReacoes(c, () => { if (!FecharGrade()) AbrirGrade(); }, e => Mandar(e));
         if (mostrarMensagens != null)
         {
             _olho = Botao(c, Resource.Drawable.ic_olho, p.CorTexto, Color.Transparent);
@@ -94,11 +168,11 @@ sealed class CampoDeReagir : LinearLayout
         // deitado, o teclado do Android abre um editor em tela cheia e esconderia a live
         _campo.ImeOptions = (ImeAction)((int)ImeAction.Send | (int)ImeFlags.NoExtractUi | (int)ImeFlags.NoFullscreen);
         _campo.SetTextColor(p.CorTexto);
-        _campo.SetHintTextColor(p.TextoApagado);
+        _campo.SetHintTextColor(translucido ? Color.Argb(210, 255, 255, 255) : p.TextoApagado);
         _campo.SetTextSize(Android.Util.ComplexUnitType.Sp, 16);
         _campo.SetMinHeight(Tema.Dp(c, Alvo));
         _campo.SetPadding(Tema.Dp(c, 16), Tema.Dp(c, 6), Tema.Dp(c, 16), Tema.Dp(c, 6));
-        _campo.Background = Tema.Forma(c, p.Campo, 24, p.Borda);
+        _campo.Background = translucido ? Tema.Forma(c, Color.Argb(90, 0, 0, 0), 24, Color.Argb(56, 255, 255, 255)) : Tema.Forma(c, p.Campo, 24, p.Borda);
         _campo.EditorAction += (_, e) =>
         {
             bool enter = e.Event is { KeyCode: Keycode.Enter } t;   // teclado físico
@@ -138,6 +212,18 @@ sealed class CampoDeReagir : LinearLayout
         _olho!.SetImageResource(ligado ? Resource.Drawable.ic_olho : Resource.Drawable.ic_olho_cortado);
         _olho.ContentDescription = ligado ? "Esconder as mensagens dos vídeos" : "Mostrar as mensagens dos vídeos";
     }
+
+    public bool TemTexto => _campo.Length() > 0;
+
+    /// <summary>Põe o cursor na caixa e abre o teclado, depois de o campo estar na tela.</summary>
+    public void Escrever() => _campo.Post(() =>
+    {
+        if (!IsShown) return;
+        _campo.RequestFocus();
+        ((InputMethodManager?)Context!.GetSystemService(Context.InputMethodService))?.ShowSoftInput(_campo, ShowFlags.Implicit);
+    });
+
+    int Extras => _olho != null ? 1 : 0;   // o olho, ao lado da fileira
 
     /// <summary>O texto do campo vazio, para dizer a quem vai a mensagem quando há mais de uma live.</summary>
     public string Dica { set { _dica = value; _campo.Hint = value; AjustarDica(); } }
@@ -196,10 +282,12 @@ sealed class CampoDeReagir : LinearLayout
         {
             AddView(_grade = new GradeDeEmotes(Context!, Escolher, () => _linhas.Visibility == ViewStates.Gone ? 0 : _linhas.MeasuredHeight), new LayoutParams(Tema.Cheio, Tema.Ajusta));
             _grade.Buscando += AbrirEspaco;
+            // com o escurecimento da faixa por trás, dá uns 70% de preto: a live ainda aparece e os títulos se leem
+            if (_translucido) _grade.SetBackgroundColor(Color.Argb(85, 0, 0, 0));
         }
         _grade.Visibility = ViewStates.Visible;
         _grade.Abrir();
-        MarcarMumu(true);
+        _fila.MarcarMumu(true);
         GradeMudou?.Invoke(true);
     }
 
@@ -215,7 +303,7 @@ sealed class CampoDeReagir : LinearLayout
         // o teclado era da busca (tocar no campo de mensagem passa o foco antes de chegar aqui, e aí ele fica)
         if (buscava) ((InputMethodManager?)Context!.GetSystemService(Context.InputMethodService))?.HideSoftInputFromWindow(WindowToken, HideSoftInputFlags.None);
         AbrirEspaco(false);
-        MarcarMumu(false);
+        _fila.MarcarMumu(false);
         GradeMudou?.Invoke(false);
         return true;
     }
@@ -268,27 +356,7 @@ sealed class CampoDeReagir : LinearLayout
         return fundo - visivel.Bottom > Tema.Dp(Context!, 100);
     }
 
-    void MarcarMumu(bool aberta)
-    {
-        _mumu.Background = Tema.Tocavel(Context!, aberta ? Paleta.De(Context!).Campo : Color.Transparent, 24);
-        string quais = Sessao.Emotes.MenuDosGrupos.Count > 0 ? "os emotes" : "os emotes da Mumu";
-        _mumu.ContentDescription = (aberta ? "Fechar " : "Abrir ") + quais;
-    }
-
-    // a smug, enquanto estiver no menu; senão o primeiro que já tem imagem
-    static Emote? CaraDoBotao()
-    {
-        var menu = Sessao.Emotes.Menu;
-        return menu.FirstOrDefault(e => e.Nome == "smug") ?? menu.FirstOrDefault(e => Sessao.ServicoDosEmotes.Pronto(e, ParteDoEmote.P)) ?? menu.FirstOrDefault();
-    }
-
-    void AoMudarEmotes()
-    {
-        _mumu.Definir(CaraDoBotao());
-        _mumu.Refazer();
-        MarcarMumu(GradeAberta);
-        if (GradeAberta) _grade!.Atualizar();
-    }
+    void AoMudarEmotes() { if (GradeAberta) _grade!.Atualizar(); }
 
     protected override void OnAttachedToWindow()
     {
@@ -340,10 +408,14 @@ sealed class CampoDeReagir : LinearLayout
     protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
     {
         base.OnSizeChanged(w, h, oldw, oldh);
-        // tela muito estreita: menos emojis, nunca alvos menores; a carinha da Mumu fica
-        // pela largura nova desta view: aqui os filhos ainda têm a antiga (zero, na primeira abertura)
-        int cabem = Math.Max(0, w / Tema.Dp(Context!, Alvo) - (_olho != null ? 2 : 1));
-        if (w != oldw) Post(() => { for (int i = 0; i < _emojis.Count; i++) _emojis[i].Visibility = i < cabem || _linhas.Orientation == Android.Widget.Orientation.Horizontal ? ViewStates.Visible : ViewStates.Gone; });
+        if (w != oldw) AjustarEmojis(w);
+    }
+
+    // Pela largura nova desta view: no OnSizeChanged os filhos ainda têm a antiga (zero, na primeira abertura)
+    void AjustarEmojis(int w)
+    {
+        if (w <= 0) return;
+        Post(() => _fila.Caber(_linhas.Orientation == Android.Widget.Orientation.Horizontal ? _fila.Quantos : w / Tema.Dp(Context!, Alvo) - Extras));
     }
 
     void Arranjar()
@@ -352,7 +424,7 @@ sealed class CampoDeReagir : LinearLayout
         bool umaLinha = c.Resources!.Configuration!.ScreenWidthDp >= LarguraDeUmaLinha;
         _linhas.Orientation = umaLinha ? Android.Widget.Orientation.Horizontal : Android.Widget.Orientation.Vertical;
         _linhas.SetGravity(GravityFlags.CenterVertical);
-        int quantos = _emojis.Count + (_olho != null ? 2 : 1);   // a Mumu, os emojis e o olho
+        int quantos = _fila.Quantos + Extras;   // a Mumu, os emojis e o olho
         _fila.LayoutParameters = umaLinha ? Tema.Lp(Tema.Dp(c, Alvo) * quantos, Tema.Ajusta) : Tema.Lp(Tema.Cheio, Tema.Ajusta);
         var lp = umaLinha ? Tema.Lp(0, Tema.Ajusta, 1) : Tema.Lp(Tema.Cheio, Tema.Ajusta);
         if (umaLinha) lp.LeftMargin = Tema.Dp(c, 8); else lp.TopMargin = Tema.Dp(c, 4);

@@ -16,11 +16,13 @@ static partial class Sessao
     /// <summary>Manda o avatar de agora a quem ainda não o tem. Sem sala conectada não faz nada (e não marca ninguém como atendido).</summary>
     public static void AnunciarAvatar()
     {
-        var sala = Sala;
-        if (sala is not { Connected: true }) return;
+        if (Todas is not { Connected: true } todas) return;
         string assinatura = MeuAvatar.Atual?.Hash ?? "none";
-        var amigos = sala.Friends.Select(f => f.Id).ToList();
-        foreach (var id in amigos.Where(id => DevoEnviar(id, assinatura))) _ = sala.SendTo(id, MensagemDoMeuAvatar());
+        var amigos = todas.Friends.Select(f => f.Id).ToList();
+        foreach (var id in amigos)
+            if (SalaCom(id) is { } sala && DevoEnviar(id, assinatura)) _ = sala.SendTo(id, MensagemDoMeuAvatar());
+        // com uma sala caída, quem é só dela some da lista por um tempo: não é motivo para mandar tudo de novo depois
+        if (!todas.TodasConectadas) return;
         lock (_gate) foreach (var foi in _avatarEnviadoA.Keys.Where(k => !amigos.Contains(k)).ToList()) _avatarEnviadoA.Remove(foi);
     }
 

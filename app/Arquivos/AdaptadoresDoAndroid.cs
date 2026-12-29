@@ -9,17 +9,17 @@ using LogApp = Streemu.Util.Log;
 
 namespace Streemu.Proto.EnvioArquivos;
 
-/// <summary>A sala do grupo do app (<see cref="Sessao"/>) vista pelo <see cref="FluxoDeArquivos"/>.</summary>
+/// <summary>As salas dos grupos do app (<see cref="Sessao"/>) vistas pelo <see cref="FluxoDeArquivos"/>: vale amigo de qualquer grupo.</summary>
 sealed class SalaAndroid : IPortaDaSala
 {
     public string MeuNome => Sessao.Apelido;
 
-    public Task EnviarAsync(string paraId, JsonObject mensagem) => Sessao.Sala is { } sala ? sala.SendTo(paraId, mensagem) : Task.CompletedTask;
+    public Task EnviarAsync(string paraId, JsonObject mensagem) => Sessao.Enviar(paraId, mensagem);
 
     // Friends, não Find: o Find acha também a mim mesmo
-    public bool AmigoNaSala(string id) => Sessao.Sala is { Connected: true } sala && sala.Friends.Any(f => f.Id == id);
+    public bool AmigoNaSala(string id) => Sessao.Todas is { Connected: true } salas && salas.Friends.Any(f => f.Id == id);
 
-    public bool PresenteNaSala(string id) => Sessao.Sala?.IsPresent(id) == true;
+    public bool PresenteNaSala(string id) => Sessao.Todas?.IsPresent(id) == true;
 }
 
 /// <summary>A ligação direta de cada pedido, montada como a do Cinema (<c>BaixarFilme</c>): IP da operadora quando serve e o relay de reserva do grupo.</summary>
