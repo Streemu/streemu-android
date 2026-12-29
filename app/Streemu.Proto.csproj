@@ -23,6 +23,14 @@
     <ApplicationTitle>Streemu DEV</ApplicationTitle>
     <DefineConstants>$(DefineConstants);STREEMU_DEV</DefineConstants>
   </PropertyGroup>
+  <!-- Debug com as bibliotecas dentro do APK (é como o DEV é instalado): sem símbolos, para o SDK juntá-las num arquivo só, como no Release.
+       Com símbolos cada biblioteca vai num lib_*.dll.so, e o MonoVM do .NET 10 fecha o app ao abrir quando duas threads carregam a mesma biblioteca
+       pela primeira vez (dotnet/android#13065; 10 quedas em 38 aberturas num Android 17). AndroidUseAssemblyStore=true com símbolos
+       derrubou outro app em toda abertura (mesmo relato; não testado aqui). O preço: a pilha das exceções fica sem número de linha. Para depurar, veja o README.
+       Pode sair quando o app for para o .NET 11 (CoreCLR). -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug' And '$(EmbedAssembliesIntoApk)' == 'true'">
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
   <!-- Sandbox de DEV (app/Sandbox): só no Debug do pacote DEV o app aceita http em 127.0.0.1 (o servidor de teste chega por "adb reverse"). Release e pacote normal ficam com o arquivo de Resources/xml, sem http. -->
   <ItemGroup Condition="'$(Configuration)' == 'Debug' And '$(ApplicationId)' == 'br.com.streemu.proto.spike'">
     <AndroidResource Remove="Resources\xml\network_security_config.xml" />
