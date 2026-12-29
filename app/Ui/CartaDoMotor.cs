@@ -27,13 +27,27 @@ sealed class CartaDoMotor : FrameLayout
     const string Origem = "https://insignia.streemu.invalid"; // .invalid nunca resolve: se a interceptação falhasse, nada sairia do aparelho
     const int EsperaMs = 8000;
     /// <summary>
-    /// A página desenha a insígnia neste tamanho e a view amplia de volta. A WebView dá às camadas 20 × (px visíveis × 4 bytes), uns 180 MB em 1080p; inclinada, a insígnia usa até 80 camadas
+    /// A página desenha a insígnia neste tamanho e a view amplia de volta. A WebView dá às camadas uma cota proporcional ao tamanho dela; inclinada, a insígnia usa até 80 camadas
     /// (218 MB em tamanho cheio, medido) e o que não cabe some da tela. A 0,72 o custo cai pela metade com o mesmo limite, e com zoom a página redesenha na resolução maior.
     /// </summary>
     const float Escala = 0.72f;
+    /// <summary>
+    /// A WebView é tantas vezes mais alta que a tela, com a sobra vazia e recortada: a cota acima é proporcional ao tamanho dela, e a Mumu Maga inclinando passava mesmo a 0,72
+    /// (num celular 3x a própria Mumu sumia; "tile memory limits exceeded" no logcat). É só um teto: a sobra não gasta memória.
+    /// </summary>
+#if DEBUG && STREEMU_DEV
+    internal static int Folga = 6; // ajustável só no DEV, para comparar
+    internal static float QuadrosPorSegundo = 60;
+#else
+    const int Folga = 6;
+    /// <summary>A cadência que a janela da insígnia pede à tela (<see cref="PalcoDaInsignia.Exibir"/>).</summary>
+    internal const float QuadrosPorSegundo = 60;
+#endif
 
     public Action? PedeFechar, Falhou, Pronta;
     public Action<bool>? Zoom;
+    /// <summary>A insígnia já está à vista (a revelação): não repete a abertura da raridade, e <see cref="Pronta"/> só avisa com ela montada por inteiro.</summary>
+    public bool SemAbertura;
 
     readonly Activity _tela;
     readonly PacoteDeInsignia _pacote;
@@ -56,14 +70,24 @@ sealed class CartaDoMotor : FrameLayout
         if (_iniciada && !_acabou) Montar();
     }
 
-    /// <summary>A WebView deste aparelho roda o motor? (Sem WebView, desligada ou antiga: não.)</summary>
-    public static bool Disponivel()
+#if DEBUG && STREEMU_DEV
+    /// <summary>Só no sandbox: liga o motor numa WebView antiga (a do emulador). Serve para conferir posição, toque e ciclo de vida; o foil sai errado abaixo da <see cref="VersaoMinima"/>.</summary>
+    internal static bool ForcarNoSandbox;
+#endif
+
+    /// <summary>
+    /// Este aparelho roda o motor? Sem WebView, desligada ou antiga: não. Com menos de 3 GB de memória também não (o mesmo corte do fichário do PC): a <see cref="Folga"/> deixa todas as
+    /// camadas na memória (mais de 800 MB com a Mumu Maga num celular de verdade), e ali o Android encerraria o app em vez de só faltar um pedaço da arte.
+    /// </summary>
+    public static bool Disponivel(Context c)
     {
-        try { return int.TryParse(WebView.CurrentWebViewPackage?.VersionName?.Split('.')[0], out var v) && v >= VersaoMinima; }
+#if DEBUG && STREEMU_DEV
+        if (ForcarNoSandbox) return true;
+#endif
+        try { return int.TryParse(WebView.CurrentWebViewPackage?.VersionName?.Split('.')[0], out var v) && v >= VersaoMinima && !AparelhoFraco(c); }
         catch (Exception) { return false; }
     }
 
-    /// <summary>Pouca memória: o motor roda no nível "economico" dele (efeitos mantidos, ~30 fps, sem partículas) e o sensor fica desligado. Os outros aparelhos o motor mede sozinho.</summary>
     static bool AparelhoFraco(Context c)
     {
         if (c.GetSystemService(Context.ActivityService) is not ActivityManager am) return false;
@@ -92,14 +116,23 @@ sealed class CartaDoMotor : FrameLayout
             s.TextZoom = 100;                 // a fonte grande do sistema estouraria a etiqueta da insígnia
             web.SetWebViewClient(new Cliente(this));
             AddView(web, new LayoutParams(Tema.Cheio, Tema.Cheio));
-            web.LayoutChange += (_, _) => { web.PivotX = web.Width / 2f; web.PivotY = (web.Height - _rodape) / 2f; }; // o centro da insígnia
+            s.OffscreenPreRaster = true;      // a cota conta a WebView inteira, e não só a parte que aparece (ver Folga)
+            web.LayoutChange += (_, _) => { web.PivotX = Width / 2f; web.PivotY = (Height - _rodape) / 2f; }; // o centro da insígnia, na parte que aparece
             web.ScaleX = web.ScaleY = 1 / Escala;
             if (!HasWindowFocus) web.OnPause(); // chegou com o app em segundo plano: espera o foco
-            web.LoadUrl(Origem + "/pagina/carta.html");
+            web.LoadUrl(Origem + "/pagina/carta.html?folga=" + Folga);
             _relogio.PostDelayed(() => { if (!_pronta) Falhar("a página não respondeu"); }, EsperaMs);
         }
         catch (Exception e) { Falhar(e.GetType().Name); }
     }
+
+    protected override void OnMeasure(int larguraSpec, int alturaSpec)
+    {
+        base.OnMeasure(larguraSpec, alturaSpec);
+        _web?.Measure(MeasureSpec.MakeMeasureSpec(MeasuredWidth, MeasureSpecMode.Exactly), MeasureSpec.MakeMeasureSpec(MeasuredHeight * Folga, MeasureSpecMode.Exactly));
+    }
+
+    protected override void OnLayout(bool mudou, int e, int t, int d, int b) => _web?.Layout(0, 0, d - e, (b - t) * Folga);
 
     /// <summary>Volta do zoom ao tamanho normal (o botão e o voltar do sistema).</summary>
     public void Normal() => Rodar("Carta.normal()");
@@ -157,10 +190,14 @@ sealed class CartaDoMotor : FrameLayout
                 if (_pronta) break; // remontada com outro acabamento: o sensor e a troca da arte parada já aconteceram
                 _pronta = true;
                 LogApp.Info($"[insignias] motor pronto em {SystemClock.ElapsedRealtime() - _nasceu} ms (página {JsonSeguro.Inteiro(m!["pagina"])}, montagem {JsonSeguro.Inteiro(m["ms"])})");
-                Pronta?.Invoke();
-                if (!AparelhoFraco(_tela)) InclinarCarta.Ligar(_tela, this, (x, y) => Rodar(FormattableString.Invariant($"Carta.sensor({x * 0.6f:0.###},{y * 0.6f:0.###})")));
+                if (!SemAbertura) Pronta?.Invoke();
+                InclinarCarta.Ligar(_tela, this, (x, y) => Rodar(FormattableString.Invariant($"Carta.sensor({x * 0.6f:0.###},{y * 0.6f:0.###})")));
                 break;
-            case "aberta": _aberta = true; break;
+            case "aberta":
+                bool primeira = !_aberta;
+                _aberta = true;
+                if (SemAbertura && primeira) Pronta?.Invoke(); // sem a abertura, "aberta" chega com o relevo já posto
+                break;
             case "zoom": Zoom?.Invoke(m!["ligado"] is JsonValue v && v.TryGetValue<bool>(out var z) && z); break;
             case "fechar": PedeFechar?.Invoke(); break;
             case "medida": LogApp.Info("[insignias] motor medida " + texto); break;
@@ -178,10 +215,15 @@ sealed class CartaDoMotor : FrameLayout
         var dados = new JsonObject
         {
             ["manifest"] = _pacote.Manifesto(), ["base"] = Origem + "/arte/", ["larg"] = Math.Round(_largura / d * Escala, 1), ["rodape"] = Math.Round(_rodape / d, 1),
-            ["escala"] = Escala, ["qualidade"] = AparelhoFraco(_tela) ? "economico" : null, ["acabamento"] = _acabamento,
+            ["escala"] = Escala, ["acabamento"] = _acabamento,
         };
+        if (SemAbertura) Rodar(PularAbertura);
         Rodar("Carta.montar(" + dados.ToJsonString() + ")");
     }
+
+    /// <summary>Envolve o <c>montar</c> do motor para o <c>abrir</c> não tocar a entrada (nas rara para cima ela recomeça de costas). No motor Costura é o "pular" dele; no antigo, nada a abrir: já nasce de frente.</summary>
+    const string PularAbertura = "(function(){var M=window.MotorInsignia;if(!M||M.semAbertura)return;M.semAbertura=true;var montar=M.montar;M.montar=function(casa,manifesto){var c=montar.apply(this,arguments),abrir=c.abrir;" +
+        "c.abrir=manifesto&&manifesto.motor==='costura'?function(){return abrir.call(c,{pular:true})}:function(){return Promise.resolve()};return c}})()";
 
     /// <summary>O que a página pode pedir: o motor e a página (embutidos no app) e os arquivos deste pacote. Roda numa thread da WebView.</summary>
     WebResourceResponse Atender(string? url)

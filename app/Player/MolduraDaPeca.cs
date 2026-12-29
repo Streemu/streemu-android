@@ -23,7 +23,44 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
     public Enquadramento Modo { get; set; }
     public (int Largura, int Altura)? Personalizada { get; set; }
     public bool Sobreposta { get; private set; }
-    public event Action<MolduraDaPeca>? Tocada, FecharPedido, SomPedido, DeNovoPedido;
+    /// <summary><see cref="DuasVezes"/> é o segundo toque seguido e perto do primeiro, que já saiu como <see cref="Tocada"/>.</summary>
+    public event Action<MolduraDaPeca>? Tocada, DuasVezes, FecharPedido, SomPedido, DeNovoPedido;
+    /// <summary>A espera apareceu ou sumiu, ou a peça passou a ser pequena: o player escreve o que ela não mostra.</summary>
+    public event Action<MolduraDaPeca>? EsperaMudou;
+    public bool EsperaAVista => _espera.Visibility == ViewStates.Visible;
+    /// <summary>Peça pequena: sem a Mumu, o nome, o detalhe e o aviso.</summary>
+    public bool Compacta => _compacta;
+    /// <summary>Aproximada com dois toques: preenche a altura, até o dobro. Vale no próximo <see cref="Ajustar"/>.</summary>
+    public bool Aproximada { get; set; }
+    /// <summary>Aproximar mudaria o que se vê (o vídeo ainda não preenche a altura).</summary>
+    public bool PodeAproximar => TamanhoNormal(Width, Height).H < Height;
+
+    /// <summary>Onde acaba a barra de cima dos controles (px da janela; 0 = escondida): o aviso de qualidade desce para não encostar no "AO VIVO".</summary>
+    public int AbaixoDaBarra
+    {
+        set
+        {
+            if (_abaixoDaBarra == value) return;
+            _abaixoDaBarra = value;
+            SairDaBarra();
+            PosicionarIndicador();
+        }
+    }
+    int _abaixoDaBarra;
+
+    /// <summary>Na peça que encosta no alto da tela, a barra dos controles diz o nome e tem o som: a etiqueta sai enquanto ela aparece, e o "×" desce para baixo dela.</summary>
+    void SairDaBarra()
+    {
+        int desce = 0;
+        if (_multi && _abaixoDaBarra > 0)
+        {
+            GetLocationInWindow(_local);
+            desce = Math.Max(0, _abaixoDaBarra - _local[1]);
+        }
+        var ver = !_multi ? ViewStates.Gone : desce > 0 ? ViewStates.Invisible : ViewStates.Visible;
+        if (_rotulo.Visibility != ver) _rotulo.Visibility = ver;
+        _fechar.TranslationY = desce;
+    }
 
     SurfaceView? _video, _velho;
     readonly LinearLayout _espera, _acoes, _rotulo;
@@ -33,13 +70,14 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
     readonly ImageView _fechar;
     TextView _botaoSair = null!;
     bool _compacta, _multi;
+    int _forma;   // 0 inteira, 1 pequena com botões de 48 dp, 2 miniatura
 
     public MolduraDaPeca(Context c, PecaDoPlayer peca) : base(c)
     {
         Peca = peca;
         SetBackgroundColor(Color.Black);
         Clickable = true;
-        Click += (_, _) => Tocada?.Invoke(this);
+        Click += (_, _) => Tocar();
 
         Reacoes = new CamadaDeReacoes(c);   // por cima do vídeo e por baixo da espera
         AddView(Reacoes, new LayoutParams(Tema.Cheio, Tema.Cheio));
@@ -143,6 +181,50 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
     readonly LinearLayout _linhaEstado;
     readonly TextView _botaoDeNovo;
 
+    // ================================================================================================ o toque e os dois toques
+
+    // O clique do Android vem depois do toque, e num celular lento dois toques podem chegar antes do primeiro clique: cada dedo que sobe entra na fila com as horas do
+    // próprio toque. Clique sem toque na fila é do leitor de tela ou do teclado.
+    sealed class Toque { public bool Segundo; }
+    readonly List<Toque> _toques = [];
+    (long Em, float X, float Y)? _primeiro;
+    bool _segundo;
+
+    public override bool OnTouchEvent(MotionEvent? e)
+    {
+        if (e?.ActionMasked == MotionEventActions.Down)
+        {
+            float raio = ViewConfiguration.Get(Context!)!.ScaledDoubleTapSlop;
+            _segundo = _primeiro is { } p && e.EventTime - p.Em <= ViewConfiguration.DoubleTapTimeout
+                && (e.GetX() - p.X) * (e.GetX() - p.X) + (e.GetY() - p.Y) * (e.GetY() - p.Y) <= raio * raio;
+        }
+        if (e?.ActionMasked != MotionEventActions.Up) return base.OnTouchEvent(e);
+        var toque = new Toque { Segundo = _segundo };
+        _primeiro = _segundo ? null : (e.EventTime, e.GetX(), e.GetY());
+        _segundo = false;
+        _toques.Add(toque);
+        bool r = base.OnTouchEvent(e);   // aqui o clique entra na fila da tela
+        Post(() => _toques.Remove(toque));   // o que não virou clique (o dedo saiu da peça) não sobra para o próximo
+        return r;
+    }
+
+    // o primeiro toque age na hora (nada espera o segundo)
+    void Tocar()
+    {
+        bool segundo = false;
+        if (_toques.Count > 0) { segundo = _toques[0].Segundo; _toques.RemoveAt(0); }
+        if (segundo) DuasVezes?.Invoke(this);
+        else Tocada?.Invoke(this);
+    }
+
+    /// <summary>O toque serviu para outra coisa (pôr em destaque, fechar o campo): o próximo não conta como o segundo.</summary>
+    public void EsquecerToque()
+    {
+        _primeiro = null;
+        _segundo = false;
+        foreach (var t in _toques) t.Segundo = false;
+    }
+
     // ================================================================================================ a Surface
 
     /// <summary>
@@ -180,11 +262,15 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
         bool EhDe(SurfaceView? v) => v?.Holder is { } h && (holder as Java.Lang.Object)?.Handle == (h as Java.Lang.Object)?.Handle;
     }
 
-    /// <summary>Afasta as mensagens do que tapa a borda de baixo (botões, campo, miniaturas) e do recorte da câmera.</summary>
-    public void LevantarReacoes(int px, int esquerda)
+    /// <summary>
+    /// Põe as mensagens no seu lugar: com <paramref name="cima"/> maior que zero, a partir dali para baixo (logo abaixo do vídeo); senão no pé. <paramref name="baixo"/>
+    /// as afasta do que tapa a borda de baixo (controles, campo, miniaturas) e <paramref name="esquerda"/>, do recorte da câmera.
+    /// </summary>
+    public void PosicionarReacoes(int cima, int baixo, int esquerda)
     {
-        if (Reacoes.LayoutParameters is not LayoutParams p || (p.BottomMargin == px && p.LeftMargin == esquerda)) return;
-        (p.BottomMargin, p.LeftMargin) = (px, esquerda);
+        Reacoes.NoAlto = cima > 0;
+        if (Reacoes.LayoutParameters is not LayoutParams p || (p.TopMargin == cima && p.BottomMargin == baixo && p.LeftMargin == esquerda)) return;
+        (p.TopMargin, p.BottomMargin, p.LeftMargin) = (cima, baixo, esquerda);
         Reacoes.LayoutParameters = p;
     }
 
@@ -194,9 +280,9 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
     public void Multi(bool multi)
     {
         _multi = multi;
-        _rotulo.Visibility = multi ? ViewStates.Visible : ViewStates.Gone;
         _fechar.Visibility = multi ? ViewStates.Visible : ViewStates.Gone;
         _botaoSair.Text = multi ? "Fechar" : "Voltar";
+        SairDaBarra();
         PosicionarIndicador();
     }
 
@@ -209,6 +295,7 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
     /// <summary>Redesenha a espera e o vídeo a partir do estado da peça (vem de <see cref="PecaDoPlayer.Mudou"/>, na thread da tela).</summary>
     public void Atualizar()
     {
+        bool antes = EsperaAVista;
         bool tocando = Peca.Fase == FaseDaPeca.Tocando, erro = Peca.Fase == FaseDaPeca.Erro;
         _estado.Text = Peca.Titulo;
         _estado.SetTextColor(erro ? Tema.Escuro.Erro : Tema.Escuro.CorTexto);
@@ -220,6 +307,7 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
         _acoes.Visibility = erro ? ViewStates.Visible : ViewStates.Gone;
         AtualizarEspera(tocando, erro);
         Ajustar();
+        if (antes != EsperaAVista) EsperaMudou?.Invoke(this);
     }
 
     // A espera (gradiente escuro opaco com a Mumu) cobre o vídeo inteiro. Relato de campo de 2026-12-19 (Huawei MRD-LX1N, perda de rede em quase toda live):
@@ -286,6 +374,7 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
         _espera.Visibility = ViewStates.Visible;
         _mostradaEm = Agora();
         _espera.Animate()!.Alpha(1).SetDuration(EntradaMs).Start();
+        EsperaMudou?.Invoke(this);
     }
 
     void EsconderEspera()
@@ -297,6 +386,7 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
             if (Peca.Fase != FaseDaPeca.Tocando) return;
             _espera.Visibility = ViewStates.Gone;
             _escondidaEm = Agora();
+            EsperaMudou?.Invoke(this);
         })).Start();
     }
 
@@ -307,11 +397,13 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
     }
 
     /// <summary>Peça pequena (miniatura ou célula da grade): sem o Mumu, o detalhe e o aviso, e com texto e botões menores.</summary>
-    void AjustarCompacta()
+    void AjustarCompacta(int largura, int altura)
     {
         float dp = Context!.Resources!.DisplayMetrics!.Density;
-        bool compacta = Width / dp < 320 || Height / dp < 220;
-        if (compacta == _compacta) return;
+        bool compacta = largura / dp < 320 || altura / dp < 220;
+        int forma = !compacta ? 0 : altura / dp >= 150 ? 1 : 2;
+        if (forma == _forma) return;
+        _forma = forma;
         _compacta = compacta;
         _mumu.Visibility = _quem.Visibility = compacta ? ViewStates.Gone : ViewStates.Visible;
         // miniatura: só o ícone do som e um "×" menor (o nome cobria quase todo o vídeo; quem é a live aparece ao pôr em destaque)
@@ -322,21 +414,32 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
         if (_fechar.LayoutParameters is LayoutParams lpf) { lpf.Width = lpf.Height = lado; _fechar.LayoutParameters = lpf; }
         if (_jogo != null) _jogo.Visibility = compacta ? ViewStates.Gone : ViewStates.Visible;
         _linhaEstado.SetPadding(0, compacta ? 0 : Tema.Dp(Context, 20), 0, 0);
-        _estado.SetTextSize(Android.Util.ComplexUnitType.Sp, compacta ? 11 : 15);
+        _estado.SetTextSize(Android.Util.ComplexUnitType.Sp, compacta ? 12 : 15);
+        _estado.Gravity = GravityFlags.Center;
+        // com altura para isso, a peça pequena ainda dá um alvo de 48 dp; na miniatura não cabe
+        int alvo = forma == 0 ? 52 : forma == 1 ? 48 : 30, folga = forma == 0 ? 20 : forma == 1 ? 14 : 8;
         foreach (var b in new[] { _botaoSair, _botaoDeNovo })
         {
-            b.SetTextSize(Android.Util.ComplexUnitType.Sp, compacta ? 11 : 16);
-            b.SetMinHeight(Tema.Dp(Context, compacta ? 30 : 52));
-            b.SetPadding(Tema.Dp(Context, compacta ? 8 : 20), 0, Tema.Dp(Context, compacta ? 8 : 20), 0);
+            b.SetTextSize(Android.Util.ComplexUnitType.Sp, forma == 0 ? 16 : forma == 1 ? 14 : 12);
+            b.SetMinHeight(Tema.Dp(Context, alvo));
+            b.SetPadding(Tema.Dp(Context, folga), 0, Tema.Dp(Context, folga), 0);
         }
         _acoes.SetPadding(0, Tema.Dp(Context, compacta ? 4 : 20), 0, 0);
         Atualizar();
+        EsperaMudou?.Invoke(this);
+    }
+
+    // antes de medir o que está dentro: mudar tamanho de texto e de botão já no meio do layout se perderia, e a espera ficaria fora do meio
+    protected override void OnMeasure(int larguraSpec, int alturaSpec)
+    {
+        int w = MeasureSpec.GetSize(larguraSpec), h = MeasureSpec.GetSize(alturaSpec);
+        if (w > 0 && h > 0) AjustarCompacta(w, h);
+        base.OnMeasure(larguraSpec, alturaSpec);
     }
 
     protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
     {
         base.OnSizeChanged(w, h, oldw, oldh);
-        AjustarCompacta();
         Ajustar();
         PosicionarIndicador();
     }
@@ -344,6 +447,7 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
     protected override void OnLayout(bool changed, int l, int t, int r, int b)
     {
         base.OnLayout(changed, l, t, r, b);
+        if (changed) Post(SairDaBarra);   // mudar a visibilidade no meio do layout se perderia
         PosicionarIndicador();
     }
 
@@ -392,17 +496,23 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
         }
         int margem = Tema.Dp(c, 8), folga = Tema.Dp(c, pequena ? 19 : 12);   // a área de toque tem folga em volta da pílula
         int xFora = (_multi ? Tema.Dp(c, (_compacta ? 24 : 32) + 12) : 0);   // com mais de uma peça o "×" ocupa esse canto
+        int y = topo + insetTopo + margem - folga;
+        if (_abaixoDaBarra > 0)
+        {
+            GetLocationInWindow(_local);
+            y = Math.Max(y, _abaixoDaBarra - _local[1] + margem - folga);
+        }
         _indicador.TranslationX = -(Width - dir + insetDir + margem - folga + xFora);
-        _indicador.TranslationY = topo + insetTopo + margem - folga;
+        _indicador.TranslationY = y;
     }
 
     bool _indicadorPequeno;
 
-    /// <summary>O vídeo cabe na moldura mantendo a proporção do enquadramento escolhido (ou a do vídeo), sem esticar.</summary>
-    public void Ajustar()
+    /// <summary>O tamanho do vídeo numa moldura de <paramref name="tw"/> por <paramref name="th"/>, pelo enquadramento escolhido. Sem tamanho conhecido, a moldura toda.</summary>
+    (int W, int H) TamanhoNormal(int tw, int th)
     {
-        int tw = Width, th = Height, vw = Peca.VideoW, vh = Peca.VideoH;
-        if (_video == null || tw <= 0 || th <= 0 || vw <= 0 || vh <= 0) return;
+        int vw = Peca.VideoW, vh = Peca.VideoH;
+        if (tw <= 0 || th <= 0 || vw <= 0 || vh <= 0) return (tw, th);
         double proporcao = Modo switch
         {
             Enquadramento.Widescreen => 16d / 9,
@@ -418,6 +528,24 @@ sealed class MolduraDaPeca : FrameLayout, ISurfaceHolderCallback
         bool usarAltura = Modo == Enquadramento.Ampliar ? !cabePelaAltura : cabePelaAltura;
         int w = usarAltura ? Math.Max(1, (int)Math.Round(th * proporcao)) : tw;
         int h = usarAltura ? th : Math.Max(1, (int)Math.Round(tw / proporcao));
+        return (w, h);
+    }
+
+    (int W, int H) TamanhoDoVideo(int tw, int th)
+    {
+        var (w, h) = TamanhoNormal(tw, th);
+        return Aproximada ? DisposicaoDoPlayer.Aproximar(w, h, th) : (w, h);
+    }
+
+    /// <summary>Onde acaba o vídeo (centralizado) numa moldura desse tamanho, contado do topo dela.</summary>
+    public int FimDoVideo(int largura, int altura) => (altura + Math.Min(altura, TamanhoDoVideo(largura, altura).H)) / 2;
+
+    /// <summary>O vídeo cabe na moldura mantendo a proporção do enquadramento escolhido (ou a do vídeo), sem esticar. Só a aproximação passa dos lados.</summary>
+    public void Ajustar()
+    {
+        int tw = Width, th = Height;
+        if (_video == null || tw <= 0 || th <= 0 || Peca.VideoW <= 0 || Peca.VideoH <= 0) return;
+        var (w, h) = TamanhoDoVideo(tw, th);
         if (_video.LayoutParameters is not LayoutParams p2 || p2.Width != w || p2.Height != h)
         {
             var lp = new LayoutParams(w, h, GravityFlags.Center);

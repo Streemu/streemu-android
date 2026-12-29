@@ -45,6 +45,8 @@ public partial class MainActivity : Android.App.Activity
         Tema.Aplicar(this);               // antes do base.OnCreate: o estilo do Android (menus, campos) tem que valer antes de a janela montar
         SetTheme(Tema.EstiloDaTela);
         base.OnCreate(savedInstanceState);
+        // o pedido de orientação sobrevive à recriação: trocar o tema ou dividir a tela com a insígnia aberta (PalcoDaInsignia trava a rotação) deixaria o app travado
+        if (RequestedOrientation == Android.Content.PM.ScreenOrientation.Locked) RequestedOrientation = Android.Content.PM.ScreenOrientation.Unspecified;
         PlayerActivity.FecharSessaoNoFim = false;   // a pessoa voltou com a live ainda na minitela: a sessão continua
         Atualizacao.Iniciar(this);
 #if DEBUG
@@ -63,11 +65,13 @@ public partial class MainActivity : Android.App.Activity
         _esperandoCodigo = savedInstanceState?.GetBoolean("esperando") ?? false;
         Janela.BordaABorda(this);
         _raiz = new FrameLayout(this);
-        _raiz.SetBackgroundColor(Tema.Fundo);
+        _raiz.LayoutChange += (_, _) => _raiz.Background?.InvalidateSelf();   // o fundo desenha pelas margens da raiz (barras do sistema, teclado)
         Janela.AplicarMargens(_raiz);
         SetContentView(_raiz);
         Janela.IconesDasBarras(this, Tema.Atual.Claro);   // só depois do SetContentView: antes dele a janela não tem InsetsController (NullPointerException ao abrir)
         Montar();
+        // girar o aparelho recria a tela: o fichário volta aberto
+        if (savedInstanceState?.GetBoolean("fichario") == true && _mostrandoInicio) AbrirFichario(savedInstanceState.GetString("fichario_de"), savedInstanceState.GetString("fichario_nick"));
         _raiz.Post(() => Convites.ProcessarPendente(this));
     }
 
@@ -101,6 +105,7 @@ public partial class MainActivity : Android.App.Activity
         base.OnSaveInstanceState(outState);
         outState.PutString(ChaveDaAba, _aba.ToString());
         outState.PutBoolean("esperando", _esperandoCodigo);
+        if (_subtela is Subtela.Fichario or Subtela.Atelie) { outState.PutBoolean("fichario", true); outState.PutString("fichario_de", _ficharioDe); outState.PutString("fichario_nick", _ficharioNick); }
     }
 
     protected override void OnStart()
@@ -122,6 +127,7 @@ public partial class MainActivity : Android.App.Activity
     protected override void OnStop()
     {
         _visivel = false;
+        if (_ficharioWeb != null && !FicharioWeb.Disponivel(this)) SoltarFicharioWeb();   // uma live ou filme abriu por cima (Continuar assistindo): daqui em diante nada redesenha; a volta recria
         EncerrarConviteSeVisto();
         Streemu.Proto.Avatares.RelogioDeAvatar.ParaTudo();   // avatar de GIF não anima com o app no fundo
         Sessao.CancelarFotos();   // o que ainda não baixou fica para quando a tela voltar
@@ -193,7 +199,6 @@ public partial class MainActivity : Android.App.Activity
     void Montar()
     {
         _raiz.RemoveAllViews();
-        _raiz.SetBackgroundColor(Tema.Fundo);   // o Início troca pela cor das barras
         _botoesNav.Clear();
         _codigo = null; _erroEntrada = null; _telaAtual = null;
         _atualizacaoNaEntrada = null;
@@ -207,7 +212,7 @@ public partial class MainActivity : Android.App.Activity
     void Atualizar()
     {
         if (Sessao.Conta.TemConta != _mostrandoInicio) { Montar(); return; }
-        if (_mostrandoInicio) { AtualizarBarra(); MostrarAba(); OferecerNomeSeFaltar(); }
+        if (_mostrandoInicio) { MostrarAba(); OferecerNomeSeFaltar(); }
     }
 
     // ================================================================================================ entrada na conta
@@ -215,6 +220,7 @@ public partial class MainActivity : Android.App.Activity
     void MontarEntrada()
     {
         bool larga = Tema.LarguraDp(this) >= 600;
+        _raiz.Background = new FundoDaSala(_raiz, FaixaDaNavegacao.Nenhuma);
         var rolagem = new ScrollView(this) { FillViewport = true };
         var corpo = larga ? Tema.Linha(this, GravityFlags.Center) : Tema.Coluna(this);
         corpo.SetGravity(GravityFlags.Center);
@@ -356,6 +362,7 @@ public partial class MainActivity : Android.App.Activity
     {
         if (_raiz != null && IsFinishing) { if (PlayerActivity.Aberto) PlayerActivity.FecharSessaoNoFim = true; else Telemetria.Fechar(); }
         Convites.Fechar();
+        SoltarFicharioWeb();   // a WebView do fichário não pode sobreviver à tela
         Streemu.Proto.Insignias.FicharioDoApp.AoTerNovas = null;   // a Activity morre; o callback seguraria ela na memória
         base.OnDestroy();
     }

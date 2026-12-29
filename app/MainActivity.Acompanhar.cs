@@ -6,7 +6,7 @@ using Streemu.Proto.Acompanhar;
 namespace Streemu.Proto;
 
 /// <summary>
-/// "Continuar assistindo" na tela principal (spec 038, seção 7): com a tela na frente, olha a sala a cada segundo (o prazo da espera acaba sem a sala mudar)
+/// "Continuar assistindo" na tela principal (spec 038, seção 7): com a tela na frente, olha as salas a cada segundo (o prazo da espera acaba sem a sala mudar)
 /// e executa o que a regra decide. Fora da tela (OnPause) nada roda: o celular não mantém a sala aberta em segundo plano (A1).
 /// </summary>
 public partial class MainActivity
@@ -21,7 +21,7 @@ public partial class MainActivity
         _tiqueAcompanhar ??= new Handler(Looper.MainLooper!);
         _olharAcompanhar ??= new Java.Lang.Runnable(() =>
         {
-            ServicoDeAcompanhar.Olhar(Sessao.Sala, Sessao.TelaVisivel);
+            ServicoDeAcompanhar.Olhar(Sessao.Todas, Sessao.TelaVisivel);
             _tiqueAcompanhar!.PostDelayed(_olharAcompanhar, 1000);
         });
         _tiqueAcompanhar.RemoveCallbacks(_olharAcompanhar);
@@ -56,7 +56,7 @@ public partial class MainActivity
 
     void AoAcaoDeAcompanhar(AcaoAcompanhar acao) => RunOnUiThread(() =>
     {
-        var amigo = Sessao.Sala?.Find(acao.AmigoId);
+        var amigo = Sessao.Achar(acao.AmigoId);
         string nome = amigo?.Nick ?? "o amigo";
         switch (acao.Tipo)
         {

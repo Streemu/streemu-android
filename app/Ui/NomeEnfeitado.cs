@@ -88,7 +88,7 @@ static class NomeEnfeitado
                 if (cor == null) NomeColorido.PintarDegrade(t, Cores(claro, ["#6E3BB0", "#A0468F"], ["#EBD2FF", "#C39BFF"]), null, vertical: true);
                 t.SetShadowLayer(Tema.Dp(c, 5), 0, 0, Hex("#BE82FF"));
                 break;
-            case "aovivo": Sinais(t, "● ", "", Tema.AoVivo); break;
+            case "aovivo": Sinais(t, "● ", "", Tema.Erro); break;
             case "estelar": Sinais(t, "✦ ", " ✦", Hex(claro ? "#C78A00" : "#FFE39A")); break;
             case "horizonte":
                 t.SetTextColor(Hex("#E9FFF6"));

@@ -86,7 +86,7 @@ sealed partial class Anfitriao : IDisposable
     public void Iniciar()
     {
         if (_rodando) return;
-        _sala = Sessao.Sala;
+        _sala = Sessao.Sala;   // a live fica neste grupo, mesmo que a pessoa abra outro
         if (_sala is not { Connected: true }) throw new InvalidOperationException("Sem conexão com o grupo.");
         Srt.srt_startup();
         _streamId = RandomId(10);
@@ -242,6 +242,8 @@ sealed partial class Anfitriao : IDisposable
 
     static async Task Recusar(GroupRoom sala, string para, string sid, string motivo)
     {
+        // quem pediu uma live velha pode não estar no grupo desta: a resposta vai por uma sala em que ele está
+        if (!sala.IsPresent(para)) sala = Sessao.SalaCom(para) ?? sala;
         try { await sala.SendTo(para, new JsonObject { ["tipo"] = "recusado", ["sessao"] = sid, ["motivo"] = motivo }); }
         catch (Exception e) { Log.Info("Não deu para mandar o recusado: " + e.Message); }
     }
@@ -333,11 +335,12 @@ sealed partial class Anfitriao : IDisposable
         {
             Thread.Sleep(1000);
             if (!_rodando) break;
-            // a sala em que anunciei sumiu (trocou de grupo, saiu da conta, atualização obrigatória): a live deixa de existir para o grupo
-            if (Sessao.Sala != _sala || Atualizacao.BloqueiaSala)
+            // a sala em que anunciei deixou de existir (saiu do grupo ou da conta, atualização obrigatória): a live deixa de existir para o grupo
+            if (!Sessao.SalaViva(_sala) || Atualizacao.BloqueiaSala)
             {
-                Log.Info("A sala do grupo mudou; encerrando a transmissão.");
-                _ = Task.Run(() => { Parar(); Encerrou?.Invoke("A transmissão parou porque você saiu do grupo em que estava ao vivo."); });
+                Log.Info("A sala do grupo fechou; encerrando a transmissão.");
+                string motivo = Sessao.Conta.TemConta ? "A transmissão parou porque você saiu do grupo em que estava ao vivo." : "A transmissão parou porque a sua conta saiu deste aparelho.";
+                _ = Task.Run(() => { Parar(); Encerrou?.Invoke(motivo); });
                 return;
             }
             try { LimparSumidos(); } catch (Exception e) { Log.Info("vigia: " + e.Message); }

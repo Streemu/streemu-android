@@ -7,7 +7,7 @@ using Streemu.Proto.Transmissao;
 namespace Streemu.Proto.Ui;
 
 /// <summary>
-/// A tela Transmitir (spec 002, tarefa 4 do plano): abre pelo cartão do Início, no lugar dele, com a barra de baixo à vista como no mockup.
+/// A tela Transmitir (spec 002, tarefa 4 do plano): abre pelo botão "Transmitir" do Início, no lugar dele, com a barra de baixo à vista como no mockup.
 /// Só o que o celular faz de verdade: 720p, 1080p e 1080p alta, sempre a 60 fps; quem escolhe entre um app e a tela inteira é o diálogo do Android.
 /// </summary>
 static partial class Telas

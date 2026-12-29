@@ -17,9 +17,6 @@ static partial class Sessao
     static string? _contaDasListas, _gruposDasListas;
     static readonly object _travaListas = new();
     static readonly VezDeGravar _vezDosEmotes = new();   // uma troca de conta larga o que a de antes ainda ia gravar
-    static GroupRoom? _salaDaVolta;
-    static VoltaDaSala _volta = new();
-    static bool _salaLida;
     static readonly Dictionary<string, IReadOnlyDictionary<string, string>> _nomesDosGrupos = new(StringComparer.Ordinal);
 
     /// <summary>Uma lista chegou, mudou ou sumiu, ou os nomes de um grupo chegaram. Sempre na thread da tela.</summary>
@@ -122,26 +119,12 @@ static partial class Sessao
 
     static void TiqueDosGrupos() => _listas?.Tique();
 
-    /// <summary>
-    /// Da mudança da sala: o que mudou enquanto ela estava fora chega agora. Relê quando volta de uma queda e também na primeira conexão de cada sala: no celular só o
-    /// grupo aberto tem sala, então o aviso dos outros grupos não chegava.
-    /// </summary>
-    static void AoLigarASala(GroupRoom? sala)
-    {
-        if (sala == null) return;
-        if (!ReferenceEquals(sala, _salaDaVolta)) (_salaDaVolta, _volta, _salaLida) = (sala, new VoltaDaSala(), false);
-        bool ligada = sala.Connected, voltou = _volta.Voltou(ligada);
-        if (!voltou && !(ligada && !_salaLida)) return;
-        _salaLida = true;
-        RelerEmotesDoGrupo(sala.GrupoId);
-    }
-
     // ------------------------------------------------------------------ nomes de quem enviou
 
-    /// <summary>conta → apelido, se os detalhes do grupo já chegaram (a sala aberta serve). Nulo = não se sabe.</summary>
+    /// <summary>conta → apelido, se os detalhes do grupo já chegaram (a sala do grupo serve). Nulo = não se sabe.</summary>
     public static string? NomeNoGrupo(string grupoId, string conta)
     {
-        if (Sala is { } sala && sala.GrupoId == grupoId)
+        if (SalaDoGrupo(grupoId) is { } sala)
         {
             if (sala.Members.FirstOrDefault(m => m.Id == conta) is { } m) return m.Nick;
             if (sala.Ausentes.FirstOrDefault(a => a.Id == conta) is { } a) return a.Nick;
@@ -245,8 +228,8 @@ static partial class Sessao
     static bool _assistindo;
 
     /// <summary>
-    /// Assistindo, só valem os globais e os grupos em comum com quem transmite (spec 061, 4.1). No celular toda live vem da sala do grupo aberto, então o em comum que
-    /// se conhece é ele. <paramref name="assistindo"/> falso = saiu do player.
+    /// Assistindo, só valem os globais e os grupos em comum com quem transmite (spec 061, 4.1). No celular o em comum que se usa é o grupo por onde a live foi
+    /// pedida (com várias, o da que está em foco). <paramref name="assistindo"/> falso = saiu do player.
     /// </summary>
     public static void AssistindoNoGrupo(bool assistindo, string? grupoId)
     {

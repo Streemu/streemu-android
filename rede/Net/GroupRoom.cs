@@ -164,6 +164,7 @@ public sealed class GroupRoom : ISala
     {
         var delay = TimeSpan.FromSeconds(1);
         bool loggedDown = false;
+        bool conferiMembro = false;
         while (!_cts.IsCancellationRequested)
         {
             var ws = new ClientWebSocket();
@@ -177,6 +178,7 @@ public sealed class GroupRoom : ISala
                 if (tk == null)
                 {
                     // sem sessão no momento (sem rede e token vencido, ou saiu): espera e tenta de novo; quem sai de vez derruba a sala por fora
+                    if (renovarToken) _renovarToken = true;   // o pedido de renovar continua de pé: sem isto a volta seguinte usaria o token guardado
                     SetStatus("Sem sala do grupo: não consegui renovar sua sessão. Tento de novo sozinho.");
                     ws.Dispose();
                     if (!await EsperarAsync(delay)) break;
@@ -205,6 +207,7 @@ public sealed class GroupRoom : ISala
                 SetStatus("Na sala do grupo.");
                 Log.Info("Sala do grupo: conectado.");
                 loggedDown = false;
+                conferiMembro = false;
                 using var pingCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
                 _ = PingLoopAsync(ws, pingCts.Token);
                 await ReceiveLoopAsync(ws);
@@ -244,6 +247,9 @@ public sealed class GroupRoom : ISala
                 if (ws.HttpStatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized or HttpStatusCode.UpgradeRequired or HttpStatusCode.Forbidden)
                     delay = TimeSpan.FromSeconds(60);
                 if (ws.HttpStatusCode == HttpStatusCode.Unauthorized) { _renovarToken = true; delay = TimeSpan.FromSeconds(5); }
+                // removido com esta sala caída (o 4003 só chega a quem está conectado): renovar a conta, uma vez, traz a lista sem o grupo, e o app fecha a sala.
+                // Se ele ainda está na lista, a recusa era passageira, e a sala segue tentando
+                if (ws.HttpStatusCode == HttpStatusCode.Forbidden && !conferiMembro) { conferiMembro = true; _renovarToken = true; delay = TimeSpan.FromSeconds(5); }
             }
             catch { }
             finally

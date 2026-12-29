@@ -57,6 +57,7 @@ static class Atualizacao
     static CancellationTokenSource? _operacao;
     static int _players, _instalada, _tentouWifi, _sessao = -1;
     static int? _permissaoPara;
+    static int? _reabrirPara;   // a versão que espera a volta das configurações de "Aparecer sobre outros apps"
     static Intent? _confirmacao;
     static bool _confirmacaoAberta;
     static bool _baixado, _preparando;
@@ -95,7 +96,13 @@ static class Atualizacao
     public static void Mostrar(MainActivity tela)
     {
         _tela = tela;
+        ReabrirDepoisDeAtualizar.TirarAviso(tela);
         TentarConfirmacao();
+        if (_reabrirPara is int depois)   // com a permissão ou sem ela, a atualização segue
+        {
+            _reabrirPara = null;
+            if (Disponivel?.Codigo == depois) Atualizar();
+        }
         if (_permissaoPara is int codigo)
         {
             _permissaoPara = null;
@@ -222,6 +229,20 @@ static class Atualizacao
         });
     }
 
+#if DEBUG && STREEMU_DEV
+    /// <summary>Sandbox: oferece um APK já copiado para o aparelho como se tivesse sido baixado; "Atualizar" segue o caminho de sempre.</summary>
+    public static string? SandboxOferecer(string arquivo, string notas)
+    {
+        using var info = _app.PackageManager!.GetPackageArchiveInfo(arquivo, 0);
+        if (info == null || info.PackageName != _app.PackageName || Codigo(info) <= _instalada) return "o APK precisa ser deste pacote e mais novo que o instalado";
+        File.Copy(arquivo, Caminho, overwrite: true);
+        Disponivel = new((int)Codigo(info), info.VersionName ?? "", notas, false, new Uri(VersaoDisponivel.Manifesto), new string('0', 64), new FileInfo(Caminho).Length);
+        _baixado = true;
+        Mudou?.Invoke();
+        return null;
+    }
+#endif
+
     static void TentarNoWifi()
     {
         if (_tela == null || EmLive || Ocupado || _baixado || Disponivel is not { } nova || _tentouWifi == nova.Codigo || !NoWifi()) return;
@@ -282,7 +303,8 @@ static class Atualizacao
     {
         if (_app.PackageManager!.CanRequestPackageInstalls())
         {
-            Instalar(nova);
+            if (ReabrirDepoisDeAtualizar.PerguntarAgora(_app)) PerguntarSeReabre(tela, nova);
+            else Instalar(nova);
             return;
         }
 
@@ -290,6 +312,27 @@ static class Atualizacao
         CaixaDoApp.Confirmar(tela, "Permitir que o Streemu instale a atualização",
             "Nas configurações do Android, permita a instalação de apps pelo Streemu. Depois, volte para confirmar a atualização.",
             "Abrir configurações", () => AbrirConfiguracoesDeInstalacao(tela, nova), aoRecusar: () => RecusarInstalacao(nova));
+    }
+
+    static void PerguntarSeReabre(MainActivity tela, VersaoDisponivel nova)
+    {
+        void Seguir() { if (_tela == tela && Disponivel == nova) Atualizar(); }
+        string semEla = EnvioArquivos.NotificacaoArquivos.PodeNotificar(tela) ? "Sem ela, você abre pela notificação." : "Sem ela, você abre pelo ícone do app.";
+        // tocar fora ou voltar não atualiza: só os botões decidem
+        CaixaDoApp.Mostrar(tela, "Reabrir sozinho depois de atualizar?",
+            "O Android só deixa com a permissão \"Aparecer sobre outros apps\", que o Streemu usa só para isso. Na próxima tela, ligue o Streemu e volte. " + semEla,
+            new[]
+            {
+                new BotaoDaCaixa("Agora não", () => { ReabrirDepoisDeAtualizar.Respondeu(tela); Seguir(); }),
+                new BotaoDaCaixa("Permitir", () =>
+                {
+                    ReabrirDepoisDeAtualizar.Respondeu(tela);
+                    _reabrirPara = nova.Codigo;
+                    if (ReabrirDepoisDeAtualizar.AbrirConfiguracoes(tela)) return;
+                    _reabrirPara = null;
+                    Seguir();
+                }, Principal: true),
+            });
     }
 
     static void AbrirConfiguracoesDeInstalacao(MainActivity tela, VersaoDisponivel nova)
@@ -377,30 +420,31 @@ static class Atualizacao
         Avisar("Não foi possível iniciar a instalação.");
     }
 
-    public static void ReceberResultado(Context c, Intent intent)
+    /// <summary>Verdadeiro quando a versão nova acabou de entrar e o app está sendo reaberto (<see cref="ConferirReabertura"/> depois).</summary>
+    public static bool ReceberResultado(Context c, Intent intent)
     {
         int id = intent.GetIntExtra("sessao", -1);
         var status = (PackageInstallStatus)intent.GetIntExtra(PackageInstaller.ExtraStatus, int.MinValue);
-        if (id < 0 || intent.GetStringExtra("de") is not { } de || intent.GetStringExtra("para") is not { } para) return;
+        if (id < 0 || intent.GetStringExtra("de") is not { } de || intent.GetStringExtra("para") is not { } para) return false;
         if (status == PackageInstallStatus.PendingUserAction)
         {
             if (_sessao != id || EmLive)
             {
                 try { c.PackageManager!.PackageInstaller!.AbandonSession(id); }
                 catch (Java.Lang.Exception) { }
-                return;
+                return false;
             }
-            if (_confirmacaoAberta || _confirmacao != null) return;
+            if (_confirmacaoAberta || _confirmacao != null) return false;
 #pragma warning disable CA1422
             _confirmacao = intent.GetParcelableExtra(Intent.ExtraIntent) as Intent;
 #pragma warning restore CA1422
             if (_confirmacao == null) Abandonar(id);
             else TentarConfirmacao();
-            return;
+            return false;
         }
 
         var prefs = Preferencias(c);
-        if (prefs.GetInt("sessao_concluida", -1) == id) return;
+        if (prefs.GetInt("sessao_concluida", -1) == id) return false;
         string resultado = status switch
         {
             PackageInstallStatus.Success => "instalou",
@@ -420,6 +464,15 @@ static class Atualizacao
         if (resultado == "falhou") Avisar("O Android não conseguiu instalar a atualização.");
         Mudou?.Invoke();
         Verificar();
+        if (status != PackageInstallStatus.Success || _tela != null) return false;
+        ReabrirDepoisDeAtualizar.Abrir(c);
+        return true;
+    }
+
+    /// <summary>Chamado pouco depois de tentar reabrir: se nenhuma tela do app apareceu, avisa pela notificação.</summary>
+    public static void ConferirReabertura(Context c, string versao)
+    {
+        if (_tela == null) ReabrirDepoisDeAtualizar.Avisar(c, versao);
     }
 
     static void TentarConfirmacao()
@@ -573,6 +626,16 @@ public sealed class ResultadoDaInstalacao : BroadcastReceiver
 {
     public override void OnReceive(Context? context, Intent? intent)
     {
-        if (context != null && intent != null) Atualizacao.ReceberResultado(context, intent);
+        if (context == null || intent == null || !Atualizacao.ReceberResultado(context, intent)) return;
+        // sem a permissão nada foi aberto: avisa já. Com ela, espera a tela subir (o GoAsync segura o processo; o limite do Android é 10 s)
+        var app = context.ApplicationContext!;
+        string versao = intent.GetStringExtra("para") ?? "";
+        if (OperatingSystem.IsAndroidVersionAtLeast(29) && !Android.Provider.Settings.CanDrawOverlays(app)) { Atualizacao.ConferirReabertura(app, versao); return; }
+        var espera = GoAsync();
+        new Handler(Looper.MainLooper!).PostDelayed(() =>
+        {
+            try { Atualizacao.ConferirReabertura(app, versao); }
+            finally { espera?.Finish(); }
+        }, 6000);
     }
 }

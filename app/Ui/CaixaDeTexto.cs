@@ -27,9 +27,15 @@ static class CaixaDeTexto
         var dialogo = new Dialog(tela);
         dialogo.RequestWindowFeature((int)WindowFeatures.NoTitle);
         var campo = Campo(tela, inicial, maximo, dica, semSugestoes);
-        var erro = Tema.Texto(tela, "", 14, Tema.Erro);
+        var erro = Tema.Texto(tela, "", 14, Paleta.De(tela).Erro);
         erro.Visibility = ViewStates.Gone;
         erro.SetPadding(Tema.Dp(tela, 4), Tema.Dp(tela, 8), 0, 0);
+        // no player o cartão deixa o vídeo aparecer, e o vermelho do erro só se lê num fundo mais escuro
+        if (tela is IFixoEscuro)
+        {
+            erro.Background = Tema.Forma(tela, Color.Argb(110, 0, 0, 0), 8);
+            erro.SetPadding(Tema.Dp(tela, 10), Tema.Dp(tela, 6), Tema.Dp(tela, 10), Tema.Dp(tela, 6));
+        }
         var cancelar = Tema.Botao(tela, "Cancelar", principal: false);
         var salvar = Tema.Botao(tela, rotuloSalvar);
         salvar.Click += async (_, _) => await Salvar(dialogo, campo, erro, salvar, aoSalvar, rotuloSalvar, rotuloOcupado);
@@ -39,7 +45,10 @@ static class CaixaDeTexto
         cartao.AddView(campo, CaixaDoApp.MargemDeCima(tela, 16));
         cartao.AddView(erro);
         cartao.AddView(CaixaDoApp.LinhaDeBotoes(tela, new View[] { cancelar, salvar }), CaixaDoApp.MargemDeCima(tela, 20));
-        dialogo.SetContentView(cartao);
+        // deitado, com o teclado aberto, o cartão não cabe: rola em vez de cortar os botões
+        var rolagem = new ScrollView(tela);
+        rolagem.AddView(cartao);
+        dialogo.SetContentView(rolagem);
         dialogo.DismissEvent += (_, _) => aoFechar();
         CaixaDoApp.Exibir(tela, dialogo, teclado: true);
         campo.RequestFocus();
@@ -55,11 +64,13 @@ static class CaixaDeTexto
         campo.SetSingleLine(true);
         if (semSugestoes) campo.InputType = InputTypes.ClassText | InputTypes.TextFlagNoSuggestions;
         campo.SetSelectAllOnFocus(true);
-        campo.ImeOptions = ImeAction.Done;
-        campo.SetTextColor(Tema.CorTexto);
-        campo.SetHintTextColor(Tema.TextoApagado);
+        // deitado, o teclado do Android abre um editor em tela cheia, que esconderia a explicação e a frase de erro
+        campo.ImeOptions = (ImeAction)((int)ImeAction.Done | (int)ImeFlags.NoExtractUi | (int)ImeFlags.NoFullscreen);
+        var p = Paleta.De(c);
+        campo.SetTextColor(p.CorTexto);
+        campo.SetHintTextColor(p.TextoApagado);
         campo.SetTextSize(Android.Util.ComplexUnitType.Sp, 17);
-        campo.SetHighlightColor(Color.Argb(110, Tema.Destaque.R, Tema.Destaque.G, Tema.Destaque.B));
+        campo.SetHighlightColor(Color.Argb(110, p.Destaque.R, p.Destaque.G, p.Destaque.B));
         campo.Background = FundoDoCampo(c);
         campo.SetPadding(Tema.Dp(c, 16), Tema.Dp(c, 14), Tema.Dp(c, 16), Tema.Dp(c, 14));
         if (OperatingSystem.IsAndroidVersionAtLeast(29)) campo.TextCursorDrawable = Cursor(c);
@@ -68,18 +79,19 @@ static class CaixaDeTexto
 
     static Drawable FundoDoCampo(Context c)
     {
-        var comFoco = Tema.Forma(c, Tema.Campo, 12, Tema.DestaqueSuave);
-        comFoco.SetStroke(Tema.Dp(c, 2), Tema.Destaque);
+        var p = Paleta.De(c);
+        var comFoco = Tema.Forma(c, p.Campo, 12, p.DestaqueSuave);
+        comFoco.SetStroke(Tema.Dp(c, 2), p.Destaque);
         var lista = new StateListDrawable();
         lista.AddState(new[] { Android.Resource.Attribute.StateFocused }, comFoco);
-        lista.AddState(Array.Empty<int>(), Tema.Forma(c, Tema.Campo, 12, Tema.Borda));
+        lista.AddState(Array.Empty<int>(), Tema.Forma(c, p.Campo, 12, p.Borda));
         return lista;
     }
 
     static Drawable Cursor(Context c)
     {
         var cursor = new GradientDrawable();
-        cursor.SetColor(Tema.Destaque);
+        cursor.SetColor(Paleta.De(c).Destaque);
         cursor.SetSize(Tema.Dp(c, 2), Tema.Dp(c, 22));
         return cursor;
     }

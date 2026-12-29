@@ -99,6 +99,8 @@ public class ServicoTransmissao : Service
     /// <summary>A pessoa autorizou a captura e o serviço está abrindo tudo.</summary>
     public static bool Preparando => _preparando;
     public static int Assistindo => _assistindo;
+    /// <summary>O nome do grupo em que a live está no ar: o que estava aberto ao começar, mesmo que a pessoa troque de grupo depois.</summary>
+    public static string Grupo => _atual?._grupo ?? "";
     /// <summary>Por que a última transmissão parou sozinha (nulo se a pessoa parou ou nunca houve). Some quando começa outra.</summary>
     public static string? Erro => _erro;
     /// <summary>Qualquer parte do estado mudou. Vem de qualquer thread: quem usa posta na tela.</summary>

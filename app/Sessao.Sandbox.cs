@@ -10,7 +10,7 @@ static partial class Sessao
     /// <summary>Fecha a sala e esquece o grupo, sem tocar na conta (o sandbox vai trocar de conta ou de servidor).</summary>
     internal static void SandboxFecharSala()
     {
-        FecharSala();
+        FecharSalas();
         GrupoId = null;
         Avisar();
     }

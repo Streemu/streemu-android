@@ -25,23 +25,23 @@ static partial class SandboxDev
     /// <summary><c>--es dono A[,B]</c>: a primeira pelo mesmo Intent do Início, as outras pelo "+" do player.</summary>
     static async Task<JsonObject> LiveAssistirAsync(Context c, string? donos)
     {
-        if (Sessao.Sala is not { Connected: true } sala) return Falha("sem_sala", "A sala do grupo não está conectada.");
+        if (!Sessao.AlgumaSalaConectada) return Falha("sem_sala", "Nenhuma sala de grupo está conectada.");
         var nomes = (donos ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (nomes.Length == 0) return Falha("sem_dono", "Faltou --es dono <nome>[,<nome>].");
         for (int k = 0; k < nomes.Length; k++)
         {
-            var m = sala.Friends.FirstOrDefault(f => f.Live != null && string.Equals(f.Nick, nomes[k], StringComparison.OrdinalIgnoreCase));
-            if (m?.Live is not { } live) return Falha("sem_live", nomes[k] + " não está ao vivo no grupo.");
+            var achada = Sessao.Lives.FirstOrDefault(l => string.Equals(l.Pessoa.Nick, nomes[k], StringComparison.OrdinalIgnoreCase));
+            if (achada?.Pessoa is not { Live: { } live } m) return Falha("sem_live", nomes[k] + " não está ao vivo em nenhum grupo.");
             if (k == 0)
             {
                 try
                 {
                     c.StartActivity(new Intent(c, typeof(PlayerActivity)).AddFlags(ActivityFlags.NewTask).PutExtra("conta", m.Id).PutExtra("apelido", m.Nick).PutExtra("sala", live.StreamId)
-                        .PutExtra("jogo", live.Game).PutExtra("qualidade", live.Quality).PutExtra("desde", live.SinceUnixMs));
+                        .PutExtra("jogo", live.Game).PutExtra("qualidade", live.Quality).PutExtra("desde", live.SinceUnixMs).PutExtra("grupo", achada.GrupoId));
                 }
                 catch (Exception e) { return Falha("nao_abriu", "O Android não deixou abrir o player: " + e.Message); }
             }
-            else PlayerActivity.SandboxAbrirMais(m);
+            else PlayerActivity.SandboxAbrirMais(m, achada.GrupoId);
             if (!await Esperar(() => PlayerActivity.SandboxTocando(m.Id), 25_000)) { var f = Estado(); f["ok"] = false; f["erro"] = "sem_imagem"; f["texto"] = "A live de " + m.Nick + " não deu imagem em 25 s."; return f; }
         }
         return Estado();
@@ -73,7 +73,7 @@ static partial class SandboxDev
     static JsonObject Silenciar(string? pessoa, bool calar)
     {
         if (Anfitriao.Ativo is not { } a) return Falha("sem_live", "Este aparelho não está transmitindo.");
-        if (Sessao.Sala?.Friends.FirstOrDefault(f => string.Equals(f.Nick, pessoa, StringComparison.OrdinalIgnoreCase)) is not { } m) return Falha("sem_pessoa", "Ninguém com esse nome no grupo.");
+        if (Sessao.Todas?.Friends.FirstOrDefault(f => string.Equals(f.Nick, pessoa, StringComparison.OrdinalIgnoreCase)) is not { } m) return Falha("sem_pessoa", "Ninguém com esse nome nos grupos.");
         a.Silenciar(m.Id, calar);
         return Ok();
     }

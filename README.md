@@ -19,6 +19,8 @@ Android 8.0 ou mais novo (64 ou 32 bits).
 - `ACCESS_NETWORK_STATE`: para saber quando a rede muda e reconectar.
 - `REQUEST_INSTALL_PACKAGES`: para pedir ao Android que instale uma atualização do Streemu. O Android pode pedir que você permita instalações pelo Streemu nas configurações.
 
+- `SYSTEM_ALERT_WINDOW` ("Aparecer sobre outros apps", opcional): só para o app se reabrir depois de atualizar, no Android 10 ou mais novo. Ele não desenha nada sobre outros apps. Sem ela, uma notificação abre o app.
+
 O app **não** pede câmera, microfone, localização, contatos, arquivos nem notificações.
 
 ## Atualizações

@@ -10,7 +10,7 @@ using Streemu.Util;
 namespace Streemu.Net;
 
 /// <summary>Uma insígnia do catálogo assinado (spec 043, 3): o que o celular precisa para listar e mostrar a arte estática (a miniatura). O pacote com as camadas do motor de efeitos não é usado aqui.</summary>
-public sealed record InsigniaDoCatalogo(string Id, string Nome, string Raridade, string Frase, string? Dica, bool Bilhete, bool Secreta, string? MiniaturaSha, string? PacoteSha = null, int PacoteTamanho = 0);
+public sealed record InsigniaDoCatalogo(string Id, string Nome, string Raridade, string Frase, string? Dica, bool Bilhete, bool Secreta, string? MiniaturaSha, string? PacoteSha = null, int PacoteTamanho = 0, bool Especial = false);
 
 /// <summary>O catálogo já conferido (assinatura ECDSA P-256 do app Windows): a lista na ordem do fichário (raridade, depois data).</summary>
 public sealed class CatalogoDeInsignias
@@ -76,9 +76,10 @@ public sealed class CatalogoDeInsignias
         string? mini = o["miniatura"] is JsonObject m && Texto(m["sha256"], 64) is { } s && ShaValido.IsMatch(s) ? s : null;
         bool bilhete = Texto(o["acesso"], 20) != "livre"; // ausente ou desconhecido = precisa de bilhete: o lado seguro
         bool secreta = o["secreta"] is JsonValue sc && sc.TryGetValue<bool>(out var sb) && sb;
+        bool especial = o["especial"] is JsonValue es && es.TryGetValue<bool>(out var eb) && eb; // a que falta não diz nome nem raridade no fichário
         string? pacote = o["pacote"] is JsonObject pk && Texto(pk["sha256"], 64) is { } ps && ShaValido.IsMatch(ps) ? ps : null;
         int pacoteTam = pacote != null && JsonSeguro.Inteiro(((JsonObject)o["pacote"]!)["tamanho"]) is > 0 and <= PacoteDeInsignia.LimiteBytes and var pt ? (int)pt : 0;
-        return new InsigniaDoCatalogo(id, nome, Texto(o["raridade"], 20)?.ToLowerInvariant() ?? "comum", Texto(o["frase"], 160) ?? "", Texto(o["dica"], 160), bilhete, secreta, mini, pacote, pacoteTam);
+        return new InsigniaDoCatalogo(id, nome, Texto(o["raridade"], 20)?.ToLowerInvariant() ?? "comum", Texto(o["frase"], 160) ?? "", Texto(o["dica"], 160), bilhete, secreta, mini, pacote, pacoteTam, especial);
     }
 
     static string? Texto(JsonNode? no, int max) =>

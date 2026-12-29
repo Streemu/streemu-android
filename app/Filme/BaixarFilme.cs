@@ -83,6 +83,7 @@ static class BaixarFilme
         string sid = "";
         string? recusa = null;
         bool aceito = false;
+        string? grupo = null;
         void AoSala(string de, string apelido, JsonObject msg)
         {
             if (de != anfitriao || JsonSeguro.Texto(msg["sessao"]) != sid || link == null) return;
@@ -101,9 +102,10 @@ static class BaixarFilme
         {
             wl = (app.GetSystemService(Context.PowerService) as PowerManager)?.NewWakeLock(WakeLockFlags.Partial, "streemu:download");
             wl?.Acquire();
-            var sala = Sessao.Sala;
-            if (sala is not { Connected: true }) { Mudar("erro", "Sem conexão com o grupo."); return; }
-            if (sala.Find(anfitriao) is not { } amigo) { Mudar("erro", $"{dono} saiu da sala do grupo."); return; }
+            if (!Sessao.AlgumaSalaConectada) { Mudar("erro", "Sem conexão com o grupo."); return; }
+            var sala = Sessao.SalaCom(anfitriao);   // o download fica na sala em que começou, mesmo que a pessoa abra outro grupo
+            if (sala?.Find(anfitriao) is not { } amigo) { Mudar("erro", $"{dono} saiu da sala do grupo."); return; }
+            grupo = sala.GrupoId;
             sid = IdAleatorio(12);
             var lan = Streemu.Proto.Player.PecaDoPlayer.IpLocal();
             Sessao.Mensagem += AoSala;
@@ -118,7 +120,7 @@ static class BaixarFilme
             }
             if (!link.Connected) { Mudar("erro", $"Não consegui conectar com {dono} em 25 s. Tente de novo."); return; }
             var t = link.Tunnel;
-            string meuId = Sessao.Sala?.MyId ?? Sessao.Conta.ContaId ?? "";
+            string meuId = sala.MyId;
             string meuNome = Sessao.Apelido;
             JsonObject Msg(JsonObject extra)
             {
@@ -161,7 +163,7 @@ static class BaixarFilme
             if (link != null)
             {
                 var l = link;
-                if (Sessao.Sala is { } s && sid.Length > 0) _ = s.SendTo(anfitriao, new JsonObject { ["tipo"] = "filme_parar", ["sessao"] = sid });
+                if (Sessao.SalaPara(grupo, anfitriao) is { } s && sid.Length > 0) _ = s.SendTo(anfitriao, new JsonObject { ["tipo"] = "filme_parar", ["sessao"] = sid });
                 _ = Task.Run(l.Dispose);
             }
             e.Cts?.Dispose(); e.Cts = null;

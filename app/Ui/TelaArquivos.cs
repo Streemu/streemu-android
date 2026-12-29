@@ -61,8 +61,7 @@ static partial class Telas
         var col = Tema.Coluna(c);
         int m = Margem(c);
         col.SetPadding(m, 0, m, m);
-        col.AddView(TituloDaTela(c, "Enviar arquivo"));
-        col.AddView(AbasDeArquivos(c, st, a.Redesenhar), Topo(c, 16));
+        col.AddView(AbasDeArquivos(c, st, a.Redesenhar), Topo(c, 12));
         if (fluxo == null) return Rolagem(c, col);
         if (st.NoHistorico) MontarHistorico(c, col, fluxo, st, a);
         else MontarEnviar(c, col, fluxo, st, amigos, a);

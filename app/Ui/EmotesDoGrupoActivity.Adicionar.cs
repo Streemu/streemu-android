@@ -246,9 +246,9 @@ public partial class EmotesDoGrupoActivity
             na.SetPadding(0, Tema.Dp(this, 12), 0, Tema.Dp(this, 6));
             _corpo.AddView(na);
             var conversas = Tema.Linha(this, GravityFlags.Top);
-            conversas.AddView(Conversa(partes, Color.Rgb(0x2A, 0x26, 0x40), Color.White), Tema.Lp(0, Tema.Ajusta, 1));
+            conversas.AddView(Conversa(partes, Paleta.Escura.Fundo, Paleta.Escura.CorTexto), Tema.Lp(0, Tema.Ajusta, 1));
             conversas.AddView(new View(this), Tema.Lp(Tema.Dp(this, 10), 1));
-            conversas.AddView(Conversa(partes, Color.Rgb(0xF4, 0xF2, 0xF8), Color.Rgb(0x2A, 0x26, 0x40)), Tema.Lp(0, Tema.Ajusta, 1));
+            conversas.AddView(Conversa(partes, Paleta.Clara.Fundo, Paleta.Clara.CorTexto), Tema.Lp(0, Tema.Ajusta, 1));
             _corpo.AddView(conversas);
         }
         if (_fonte?.SemAnimacao == true) _corpo.AddView(Nota(LimitesDeImagem.SemAnimacao));

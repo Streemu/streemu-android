@@ -58,12 +58,18 @@ static class Novidades
         return (partes[0], data);
     }
 
+    /// <summary>
+    /// "- **Título:** detalhe" separa os dois. Se o negrito é só o começo da frase ("- **Emotes novos chegam sozinhos**, sem atualizar"), a frase fica inteira.
+    /// A tela não desenha Markdown: os asteriscos que sobram no meio saem.
+    /// </summary>
     static ItemDeNovidade Item(string linha)
     {
-        string corpo = linha[2..].Trim();
+        string corpo = linha[2..].Replace("**", "").Trim();
         var m = ItemComTitulo.Match(linha);
         if (!m.Success) return new(corpo, "");
-        return new(m.Groups[1].Value.TrimEnd(':').Trim(), m.Groups[2].Value.TrimStart(':').Trim());
+        string titulo = m.Groups[1].Value.Trim(), detalhe = m.Groups[2].Value.Replace("**", "").Trim();
+        if (!":.!?".Contains(titulo[^1]) && !detalhe.StartsWith(':')) return new(corpo, "");
+        return new(titulo.TrimEnd(':', '.').Trim(), detalhe.TrimStart(':').Trim());
     }
 
     /// <summary>O estado da leitura linha a linha: a versão e o grupo abertos agora.</summary>

@@ -10,15 +10,17 @@ namespace Streemu.Proto.Acompanhar;
 
 /// <summary>
 /// "Continuar assistindo" no celular (spec 038, seção 7): liga a regra de <see cref="AcompanharAmigos"/> à sala. Só age com o app aberto na frente,
-/// a tela ligada e destravada, e sem chamada (A1 e A7); em segundo plano o celular não mantém a sala aberta (spec 030, D3). A regra decide; quem
+/// a tela ligada e destravada, e sem chamada (A1 e A7); em segundo plano o celular não mantém a sala aberta (spec 030, D3). Vale amigo de qualquer grupo. A regra decide; quem
 /// abre o player é a <c>MainActivity</c>, que recebe a ação por <see cref="Acao"/>.
-/// Ex.: <c>ServicoDeAcompanhar.Olhar(Sessao.Sala, Sessao.TelaVisivel)</c> a cada mudança da sala e a cada segundo com a tela na frente.
+/// Ex.: <c>ServicoDeAcompanhar.Olhar(Sessao.Todas, Sessao.TelaVisivel)</c> a cada mudança de uma sala e a cada segundo com a tela na frente.
 /// </summary>
 static class ServicoDeAcompanhar
 {
     static AcompanharAmigos? _regra;
     static Context? _app;
     static readonly object _gate = new();
+    /// <summary>A regra não tem trava própria, e quem a chama é a tela (a cada segundo) e as salas de todos os grupos.</summary>
+    static readonly object _travaDaRegra = new();
     static readonly HashSet<string> _assistindo = new();
     /// <summary>Anfitrião → quantas telas de filme dele estão abertas. Conta, e não só marca: na volta a tela nova abre antes de a velha fechar.</summary>
     static readonly Dictionary<string, int> _assistindoFilme = new();
@@ -72,16 +74,19 @@ static class ServicoDeAcompanhar
     public static JsonObject? FilmeTransmitido(string amigoId) =>
         CinemaSala.De(amigoId) is { } anuncio && anuncio["stream"] is JsonValue v && v.TryGetValue<bool>(out var transmite) && transmite ? anuncio : null;
 
-    public static EsperaDoAmigo? EsperaDe(string amigoId) => _regra?.EsperaDe(amigoId);
+    public static EsperaDoAmigo? EsperaDe(string amigoId) { lock (_travaDaRegra) return _regra?.EsperaDe(amigoId); }
 
     /// <summary>Botão "Parar de esperar", ou eu mesmo fechei a live dele: a marca continua, a espera acaba.</summary>
-    public static void Parar(string amigoId) => _regra?.Parar(amigoId);
+    public static void Parar(string amigoId) { lock (_travaDaRegra) _regra?.Parar(amigoId); }
 
     /// <summary>Marca (minutos) ou desmarca (nulo) um amigo. A regra lê a mesma lista do estado, então vale na hora; desmarcar também encerra a espera.</summary>
     public static void AmigoMarcado(string amigoId, int? minutos)
     {
-        EstadoDeAcompanhar.Definir(amigoId, minutos);
-        if (minutos is null) _regra?.Parar(amigoId);
+        lock (_travaDaRegra)
+        {
+            EstadoDeAcompanhar.Definir(amigoId, minutos);
+            if (minutos is null) _regra?.Parar(amigoId);
+        }
     }
 
     public static void Olhar(ISala? sala, bool telaNaFrente)
@@ -90,8 +95,10 @@ static class ServicoDeAcompanhar
         HashSet<string> assistindo, filmes;
         lock (_gate) { assistindo = new HashSet<string>(_assistindo); filmes = new HashSet<string>(_assistindoFilme.Keys); }
         var vistos = sala.Friends.Select(m => VistaDoAmigo.De(m.Id, m.Live != null, FilmeTransmitido(m.Id) != null, assistindo.Contains(m.Id), filmes.Contains(m.Id))).ToList();
-        foreach (var acao in _regra.Atualizar(vistos, PossoEntrarSozinho(telaNaFrente, assistindo.Count + filmes.Count)))
-            Acao?.Invoke(acao);
+        bool posso = PossoEntrarSozinho(telaNaFrente, assistindo.Count + filmes.Count);
+        IReadOnlyList<AcaoAcompanhar> acoes;
+        lock (_travaDaRegra) acoes = _regra.Atualizar(vistos, posso, sala is SalaUnida todas ? todas.Incerto : null);
+        foreach (var acao in acoes) Acao?.Invoke(acao);
         AnunciarEsperasNovas(sala);
     }
 
@@ -110,10 +117,15 @@ static class ServicoDeAcompanhar
 
     static void AnunciarEsperasNovas(ISala sala)
     {
-        foreach (var id in EstadoDeAcompanhar.Amigos.Keys.ToList())
+        List<(string Id, EsperaDoAmigo Espera)> novas = new();
+        lock (_travaDaRegra)
+            foreach (var id in EstadoDeAcompanhar.Amigos.Keys.ToList())
+            {
+                if (_regra!.EsperaDe(id) is not { } e) _esperasAnunciadas.Remove(id);
+                else if (_esperasAnunciadas.Add(id)) novas.Add((id, e));
+            }
+        foreach (var (id, espera) in novas)
         {
-            if (_regra!.EsperaDe(id) is not { } espera) { _esperasAnunciadas.Remove(id); continue; }
-            if (!_esperasAnunciadas.Add(id)) continue;
             string nome = sala.Find(id)?.Nick ?? "o amigo";
             string ate = espera.Ate is { } fim ? $"até {(int)Math.Round((fim - espera.Desde).TotalMinutes)} min" : "até ele voltar";
             EsperaComecou?.Invoke($"Esperando {nome} voltar ({ate}).");

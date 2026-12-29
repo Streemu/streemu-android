@@ -21,13 +21,12 @@ static partial class Telas
     {
         var col = Tema.Coluna(c);
         int m = Margem(c);
-        col.SetPadding(m, 0, m, m);
+        col.SetPadding(m, Tema.Dp(c, 4), m, m);
         if (Atualizacao.BloqueiaSala && Atualizacao.Disponivel is { } nova)
         {
             col.AddView(AvisoDaAtualizacao(c, nova));
             return Rolagem(c, col);
         }
-        col.AddView(TituloDaTela(c, "Grupos"));
         col.AddView(ComMargemDeCima(c, BotoesDeGrupo(c, criarGrupo, entrarComConvite), 8));
         AdicionarGruposDaConta(c, col, convidar, sairDoGrupo);
         if (Sessao.Conta.Grupos.Count == 0) return Rolagem(c, col);   // sem grupo não há sala: os botões acima já dizem o que fazer
@@ -186,7 +185,7 @@ static partial class Telas
     static void AdicionarPessoasDoGrupo(Context c, LinearLayout col, Action<Member> assistir, Action<string, string?>? abrirInsignia)
     {
         var sala = Sessao.Sala;
-        if (sala is not { Connected: true } && sala?.Members.Count is null or 0) { col.AddView(EsperandoSala(c, sala)); return; }
+        if (Sessao.SalaAcabou || (sala is not { Connected: true } && sala?.Members.Count is null or 0)) { col.AddView(EsperandoSala(c, sala)); return; }
         AdicionarOnline(c, col, sala!, assistir, abrirInsignia);
         AdicionarOffline(c, col, sala!, abrirInsignia);
         AdicionarAtividade(c, col, sala!);

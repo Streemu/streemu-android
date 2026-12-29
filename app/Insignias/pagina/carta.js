@@ -8,6 +8,8 @@
   const ZOOM_MAX = 3, TOQUE_MS = 260, TOQUE_PX = 10, DUPLO_MS = 300;
   const $ = (id) => document.getElementById(id), lupa = $("lupa"), casa = $("insignia"), toque = $("toque"), palco = $("palco");
   const lim = (v, a, b) => Math.max(a, Math.min(b, v));
+  const folga = Number(new URLSearchParams(location.search).get("folga"));
+  if (folga > 1) document.documentElement.style.setProperty("--folga", String(folga)); // a sobra embaixo da página (carta.css)
   let porta = null, fila = [], carta = null, z = 1, px = 0, py = 0, volta = 0, avisouZoom = false, sensorOk = true, escala = 1;
   const enviar = (m) => { const t = JSON.stringify(m); if (porta) porta.postMessage(t); else fila.push(t); };
   window.addEventListener("message", (e) => { if (!e.ports || !e.ports[0]) return; porta = e.ports[0]; for (const t of fila) porta.postMessage(t); fila = []; });
@@ -28,7 +30,7 @@
 
   /* ---- zoom */
   function aplicar() {
-    const w = casa.offsetWidth * z, h = casa.offsetHeight * z, mx = Math.max(0, (w - innerWidth * escala) / 2 + 24), my = Math.max(0, (h - innerHeight * escala) / 2 + 24);
+    const w = casa.offsetWidth * z, h = casa.offsetHeight * z, mx = Math.max(0, (w - innerWidth * escala) / 2 + 24), my = Math.max(0, (h - document.body.clientHeight * escala) / 2 + 24);
     if (z > 1) { px = lim(px, -mx, mx); py = lim(py, -my, my); }
     lupa.style.transform = z === 1 && !px && !py ? "" : "translate(" + px.toFixed(1) + "px," + py.toFixed(1) + "px) scale(" + z.toFixed(3) + ")";
     const com = z > 1.02;
@@ -97,7 +99,7 @@
 
   /* ---- o app */
   window.Carta = {
-    /* d = { manifest, base, larg (px css da insígnia), rodape (px css do painel), escala (quanto da página está na tela), qualidade ("economico" no aparelho fraco), acabamento (0 a 3, spec 057) } */
+    /* d = { manifest, base, larg (px css da insígnia), rodape (px css do painel), escala (quanto da página está na tela), acabamento (0 a 3, spec 057) } */
     async montar(d) {
       let esta = null; // trocar o acabamento monta outra por cima desta: a que ficou para trás não avisa nem abre a nova
       try {
@@ -106,7 +108,7 @@
         document.documentElement.style.setProperty("--larg", d.larg + "px");
         document.documentElement.style.setProperty("--base", d.rodape + "px");
         const t0 = performance.now();
-        esta = carta = window.MotorInsignia.montar(casa, d.manifest, d.base, { leve: false, qualidade: d.qualidade, acabamento: d.acabamento });
+        esta = carta = window.MotorInsignia.montar(casa, d.manifest, d.base, { leve: false, acabamento: d.acabamento });
         const imgs = [...document.images, ...((carta.elemento.getRootNode().querySelectorAll && carta.elemento.getRootNode().querySelectorAll("img")) || [])];
         await Promise.race([Promise.all(imgs.map((i) => i.decode().catch(() => {}))), new Promise((r) => setTimeout(r, 2500))]);
         if (carta !== esta) return;

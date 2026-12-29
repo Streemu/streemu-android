@@ -7,36 +7,40 @@ namespace Streemu.Proto.Ui;
 interface IFixoEscuro { }
 
 /// <summary>
-/// Os valores de cor de um tema. Escura: a identidade da spec 014 do app Windows. Clara: a <c>ThemePalette.Light</c> do app Windows (conferida em 2026-11-25).
-/// Os nomes daqui são os do Android; o do Windows vem no comentário quando é diferente.
+/// Os valores de cor de um tema: os tokens <c>--tela-*</c> do app Windows (<c>web/src/tokens.css</c>), a identidade ameixa (plano 007).
+/// Os nomes daqui são os do Android; o token do Windows vem no comentário.
 /// Uso: <c>var fundo = Paleta.Clara.Fundo;</c> ou, para uma tela, <c>Paleta.De(contexto).CorTexto</c>.
 /// </summary>
 sealed record Paleta
 {
     public required bool Claro { get; init; }
-    public required Color Fundo { get; init; }            // Surface
-    public required Color Cartao { get; init; }           // SurfaceRaised
-    public required Color Campo { get; init; }            // SurfaceInput
-    public required Color Barra { get; init; }            // TitleBar
-    public required Color Borda { get; init; }            // CardBorder
-    public required Color Fio { get; init; }              // CardBorder a 45%: o fio sob a barra de cima, mais discreto que uma borda
-    public required Color CorTexto { get; init; }         // Text
-    public required Color TextoApagado { get; init; }     // TextMuted
-    public required Color Destaque { get; init; }         // Accent
-    public required Color DestaqueSuave { get; init; }    // AccentSoft
-    public required Color Selecionado { get; init; }      // no claro: Selection (o CardSelected quase some sobre o cartão)
+    public required Color Fundo { get; init; }            // fundo
+    public required Color Cartao { get; init; }           // cartao
+    public required Color Campo { get; init; }            // campo
+    public required Color Barra { get; init; }            // titulo
+    public required Color Borda { get; init; }            // borda-suave: a de cartão
+    public required Color BordaForte { get; init; }       // borda: a de controle
+    public required Color Fio { get; init; }              // borda-suave a 45%: a linha entre as partes de um cartão, mais discreta que uma borda
+    public required Color CorTexto { get; init; }         // texto
+    public required Color TextoApagado { get; init; }     // texto-suave
+    public required Color Destaque { get; init; }         // realce: o pé do degradê do botão principal
+    public required Color DestaqueClaro { get; init; }    // o topo do degradê (realce-hover no escuro)
+    public required Color DestaqueSuave { get; init; }    // realce-suave
+    public required Color Selecionado { get; init; }      // selecionado
     public required Color Neutro { get; init; }
-    public required Color TextoNeutro { get; init; }      // NeutralText
+    public required Color TextoNeutro { get; init; }
     public required Color Ok { get; init; }
-    public required Color Aviso { get; init; }            // Warn
-    public required Color Erro { get; init; }             // Error (o selo AO VIVO usa o mesmo vermelho)
+    public required Color Aviso { get; init; }
+    public required Color Erro { get; init; }             // erro-texto: texto de erro e de "ao vivo"
+    public required Color AoVivo { get; init; }           // perigo: FUNDO de selo, anel, ponto e botão perigoso
+    public required Color SeloFundo { get; init; }        // selo-fundo: o selo de novidade
+    public required Color SeloTexto { get; init; }        // selo-texto
+    public required Color Luz { get; init; }              // a luz quente de um canto (FundoDaSala)
     public required Color Brilho { get; init; }           // o ripple do toque: véu branco no escuro, véu escuro no claro
     public required Color TrilhoDesligado { get; init; }  // a Chave desligada
     public required Color PuxadorLigado { get; init; }    // SwitchThumbOn
     public required Color PuxadorDesligado { get; init; } // SwitchThumbOff
     public required BotaoDeTemaCores Botao { get; init; }
-
-    public Color AoVivo => Erro;
 
     /// <summary>A paleta de uma tela: a escura fixa para as <see cref="IFixoEscuro"/>, a ativa para as outras. Ex.: <c>Paleta.De(this).Fundo</c></summary>
     public static Paleta De(Context c) => c is IFixoEscuro ? Escura : Atual;
@@ -46,15 +50,17 @@ sealed record Paleta
     public static readonly Paleta Escura = new()
     {
         Claro = false,
-        Fundo = Hex("#2A2640"), Cartao = Hex("#1E1B2E"), Campo = Hex("#25213A"), Barra = Hex("#171523"), Borda = Hex("#4B4463"),
-        Fio = Color.Argb(115, 0x4B, 0x44, 0x63), CorTexto = Hex("#F4F0FA"), TextoApagado = Hex("#C5BADB"),
-        Destaque = Hex("#7C62DC"), DestaqueSuave = Hex("#B9A8F4"), Selecionado = Hex("#3A3160"), Neutro = Hex("#49415F"), TextoNeutro = Hex("#F4F0FA"),
-        Ok = Hex("#3DDC6A"), Aviso = Hex("#F0B232"), Erro = Hex("#E5484D"),
-        Brilho = Color.Argb(60, 255, 255, 255), TrilhoDesligado = Hex("#49415F"), PuxadorLigado = Color.White, PuxadorDesligado = Color.White,
+        Fundo = Hex("#33283D"), Cartao = Hex("#3E3249"), Campo = Hex("#2B2135"), Barra = Hex("#2E2438"), Borda = Hex("#52425E"), BordaForte = Hex("#8F7C9B"),
+        Fio = Color.Argb(115, 0x52, 0x42, 0x5E), CorTexto = Hex("#F6EEF4"), TextoApagado = Hex("#CDBBD6"),
+        Destaque = Hex("#7D47AE"), DestaqueClaro = Hex("#8F59BD"), DestaqueSuave = Hex("#CBA9DA"), Selecionado = Hex("#4B3558"),
+        Neutro = Hex("#4A3C57"), TextoNeutro = Hex("#F6EEF4"),
+        Ok = Hex("#3DDC6A"), Aviso = Hex("#F0B232"), Erro = Hex("#FF8C92"), AoVivo = Hex("#C73A45"),
+        SeloFundo = Hex("#EFA8AE"), SeloTexto = Hex("#26063F"), Luz = Color.Argb(34, 0xEF, 0xA8, 0xAE),
+        Brilho = Color.Argb(60, 255, 255, 255), TrilhoDesligado = Hex("#4A3C57"), PuxadorLigado = Color.White, PuxadorDesligado = Color.White,
         Botao = new BotaoDeTemaCores
         {
-            TrilhoA = Hex("#302A46"), TrilhoB = Hex("#211E30"), BordaDoTrilho = Hex("#51476F"), Ocioso = Hex("#A79ABD"),
-            PuxadorA = Hex("#9278ED"), PuxadorB = Hex("#6E55C4"), Brilhinho = Hex("#B9A8F4"), Sombra = Color.Argb(70, 8, 6, 18),
+            TrilhoA = Hex("#43364E"), TrilhoB = Hex("#2F2539"), BordaDoTrilho = Hex("#6B5A78"), Ocioso = Hex("#B9A5C6"),
+            PuxadorA = Hex("#A06BCB"), PuxadorB = Hex("#7D47AE"), Brilhinho = Hex("#CBA9DA"), Sombra = Color.Argb(70, 8, 6, 18),
             Lua = Hex("#F6F1FF"), Sol = Hex("#FFF9ED"), Aro = Color.Argb(107, 0xC9, 0xBC, 0xFF),
         },
     };
@@ -62,15 +68,17 @@ sealed record Paleta
     public static readonly Paleta Clara = new()
     {
         Claro = true,
-        Fundo = Hex("#F4F3F8"), Cartao = Hex("#E5E4ED"), Campo = Hex("#FFFFFF"), Barra = Hex("#E8E7EF"), Borda = Hex("#D3CFE0"),
-        Fio = Color.Argb(115, 0xD3, 0xCF, 0xE0), CorTexto = Hex("#343144"), TextoApagado = Hex("#6B687A"),
-        Destaque = Hex("#7469AD"), DestaqueSuave = Hex("#7568AE"), Selecionado = Hex("#D5D3E5"), Neutro = Hex("#DEDDE9"), TextoNeutro = Hex("#4A465B"),
-        Ok = Hex("#16814B"), Aviso = Hex("#8B5B08"), Erro = Hex("#BD3544"),
-        Brilho = Color.Argb(40, 52, 49, 68), TrilhoDesligado = Hex("#CFCCDC"), PuxadorLigado = Color.White, PuxadorDesligado = Hex("#8C879C"),
+        Fundo = Hex("#F9F4F6"), Cartao = Hex("#F0E8EF"), Campo = Hex("#FFFFFF"), Barra = Hex("#EADFEA"), Borda = Hex("#DDCFDD"), BordaForte = Hex("#8E7A99"),
+        Fio = Color.Argb(115, 0xDD, 0xCF, 0xDD), CorTexto = Hex("#2A1740"), TextoApagado = Hex("#65506F"),
+        Destaque = Hex("#785890"), DestaqueClaro = Hex("#8669A0"), DestaqueSuave = Hex("#664A7E"), Selecionado = Hex("#E8DCEA"),
+        Neutro = Hex("#E6DAE6"), TextoNeutro = Hex("#3C2A4A"),
+        Ok = Hex("#0F6E3E"), Aviso = Hex("#8B5B08"), Erro = Hex("#BD3544"), AoVivo = Hex("#BD3544"),
+        SeloFundo = Hex("#EFA8AE"), SeloTexto = Hex("#26063F"), Luz = Color.Argb(46, 0xEF, 0xA8, 0xAE),
+        Brilho = Color.Argb(40, 52, 49, 68), TrilhoDesligado = Hex("#CDB9D2"), PuxadorLigado = Color.White, PuxadorDesligado = Hex("#8E7A99"),
         Botao = new BotaoDeTemaCores
         {
-            TrilhoA = Hex("#EEEAF5"), TrilhoB = Hex("#E3DFED"), BordaDoTrilho = Hex("#D2CBE0"), Ocioso = Hex("#A69EB8"),
-            PuxadorA = Hex("#9278ED"), PuxadorB = Hex("#6E55C4"), Brilhinho = Hex("#796CA8"), Sombra = Color.Argb(41, 52, 43, 74),
+            TrilhoA = Hex("#EFE5F0"), TrilhoB = Hex("#E4D7E6"), BordaDoTrilho = Hex("#CDB9D2"), Ocioso = Hex("#8E7A99"),
+            PuxadorA = Hex("#9A74B8"), PuxadorB = Hex("#785890"), Brilhinho = Hex("#664A7E"), Sombra = Color.Argb(41, 52, 43, 74),
             Lua = Hex("#F6F1FF"), Sol = Hex("#FFF9ED"), Aro = Color.Argb(107, 0xC9, 0xBC, 0xFF),
         },
     };

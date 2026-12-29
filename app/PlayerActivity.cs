@@ -11,7 +11,7 @@ using Streemu.Proto.Ui;
 namespace Streemu.Proto;
 
 /// <summary>
-/// O player: toca de uma a quatro lives do grupo ao mesmo tempo (spec 003), em tela cheia. Cada live é uma <see cref="PecaDoPlayer"/> (pede para assistir
+/// O player: toca de uma a quatro lives do grupo ao mesmo tempo (spec 003), sempre com o vídeo na tela toda e o resto por cima. Cada live é uma <see cref="PecaDoPlayer"/> (pede para assistir
 /// pela sala, como o app Windows, MainForm.Grupo.cs) com a sua <see cref="MolduraDaPeca"/>; aqui ficam só o ciclo de vida, a rede do celular e a tela.
 /// Os controles aparecem com um toque e somem sozinhos em 3 s. Se a rede do celular muda (Wi-Fi para 4G), cada peça pede de novo com uma ligação nova.
 /// A afinidade própria é para a minitela: com a do app, tocar no ícone depois de sair pelo voltar abria a tela principal DENTRO da janelinha (visto no Android 9, 2026-12-19).
@@ -57,7 +57,7 @@ public partial class PlayerActivity : Android.App.Activity, Ui.IFixoEscuro
         _codigoTeste = codigos.Length > 0 ? codigos[0] : null;
         Sessao.Iniciar(this);
         Sessao.EntrarEmLive();
-        Sessao.AssistindoNoGrupo(true, Sessao.GrupoId);   // nas mensagens e no menu desta live, só os emotes em comum (spec 061, 4.1)
+        Sessao.AssistindoNoGrupo(true, i.GetStringExtra("grupo") ?? Sessao.GrupoId);   // nas mensagens e no menu desta live, só os emotes em comum (spec 061, 4.1)
         MontarTela();
         Sessao.Mensagem += AoReceber;
         Sessao.NaoEntregue += AoNaoEntregar;
@@ -70,7 +70,8 @@ public partial class PlayerActivity : Android.App.Activity, Ui.IFixoEscuro
     }
 
     PecaDoPlayer PecaDaSala(Intent i) => new(this, RunOnUiThread, i.GetStringExtra("conta") ?? "", i.GetStringExtra("apelido") ?? "", i.GetStringExtra("jogo") ?? "",
-                                             i.GetStringExtra("qualidade") ?? "", i.GetLongExtra("desde", 0), null);
+                                             i.GetStringExtra("qualidade") ?? "", i.GetLongExtra("desde", 0), null,
+                                             i.GetStringExtra("grupo"));   // extra opcional: o grupo da live (sem ele, o aberto tem preferência)
 
     // ================================================================================================ tela
 
@@ -85,7 +86,11 @@ public partial class PlayerActivity : Android.App.Activity, Ui.IFixoEscuro
         };
         _raiz.AddView(_area, new FrameLayout.LayoutParams(Tema.Cheio, Tema.Cheio));
         MontarControles();
-        // as margens do recorte da câmera só para os controles: o vídeo ocupa a tela toda
+        _raiz.LayoutChange += (_, e) =>
+        {
+            if (e.Right - e.Left != e.OldRight - e.OldLeft || e.Bottom - e.Top != e.OldBottom - e.OldTop) MarcarArrumar();
+        };
+        // o recorte da câmera e o teclado: os controles, as mensagens e o campo se afastam deles
         _raiz.SetOnApplyWindowInsetsListener(new Recorte(this));
         SetContentView(_raiz);
         TelaCheia();
@@ -179,6 +184,7 @@ public partial class PlayerActivity : Android.App.Activity, Ui.IFixoEscuro
         if (!_playerIniciado || _fechando) return;
         _fechando = true;
         _editorProporcao?.Dismiss();
+        _caixa?.Dismiss();
         _avisoControle?.Cancel();
         _ui.RemoveCallbacks(_esconder);
         Sessao.Mensagem -= AoReceber;

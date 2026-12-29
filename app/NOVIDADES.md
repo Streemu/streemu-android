@@ -4,6 +4,20 @@ frases curtas, sem causa técnica e sem nome de pessoa (o arquivo vai para o rep
 PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última versão); quem lança renomeia a seção para a versão.
 -->
 
+## 0.1.48 — 2026-12-29
+- **O fichário do computador no celular:** a capa que abre com zíper, a folha de 9, a insígnia em destaque na tela inteira e o Ateliê. Em aparelhos mais simples, ou durante uma live, abre o fichário de antes.
+- **Insígnia em tela cheia:** a nova chega de costas e você toca para virar (ou vira todas de uma vez) e já pode usar. Depois de virar, ela ganha a moldura e os efeitos do PC (nos celulares que aguentam). A insígnia grande ficou maior, e usar ou destacar não fecha mais a tela.
+- **A live usa a tela inteira:** em pé ou deitado, sem blocos por cima. As mensagens e os botões são transparentes, e um toque mostra os emojis e o campo de mensagem.
+- **Dois toques aproximam a imagem** (e dois toques voltam). Em "Mais opções" ficam a proporção do vídeo, os números da conexão, a rotação do celular e o que não couber na tela.
+- **As lives de todos os seus grupos no Início:** é só tocar e assistir, sem procurar em qual grupo está. Quem é de outro grupo aparece com o nome dele.
+- **Troque de grupo sem parar a live:** ela continua aberta.
+- Com o app aberto, você aparece online em todos os seus grupos, como no computador.
+- **Cores novas, as mesmas do computador:** o app fica em tons de ameixa, no tema escuro e no claro.
+- **Início arrumado:** quem está ao vivo aparece logo no topo e maior, e o nome do grupo lá em cima troca de grupo.
+- **O app reabre sozinho depois de atualizar:** no Android 10 ou mais novo, ele pede uma permissão uma vez; sem ela, um toque na notificação abre.
+- **"O que mudou?" no aviso de atualização:** um resumo simples. As novidades de cada versão ficam na aba Mais.
+- **Transmitir perto do polegar:** um botão fixo no canto de baixo do Início.
+
 ## 0.1.47 — 2026-12-28
 - **Emotes novos chegam sozinhos**, sem atualizar o app. Com muitos, o menu ganha abas e busca.
 
