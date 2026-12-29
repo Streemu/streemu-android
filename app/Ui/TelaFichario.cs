@@ -62,7 +62,7 @@ static partial class Telas
             col.AddView(faixa, Tema.Lp(Tema.Cheio, Tema.Dp(c, 3)));
             ((LinearLayout.LayoutParams)faixa.LayoutParameters!).BottomMargin = Tema.Dp(c, 10);
         }
-        col.AddView(GradeDeInsignias(c, f, f.Insignias, abrirCarta));
+        col.AddView(GradeDeInsignias(c, f, deConta == null ? OrdemDoFichario.Aplicar(f.Insignias, FicharioDoApp.OrdemDaConta.Local) : f.Insignias, abrirCarta));
         var tela = Rolagem(c, col);
         if (deConta == null && FundoDoFichario.Criar(c, FundoDoFichario.Ler(c)) is { } fundo) tela.Background = fundo;   // textura só do celular, escolhida em "Personalizar o fichário"
         return tela;

@@ -45,8 +45,12 @@ public interface IAppDoFichario
     ModoDoApp Modo { get; }
     /// <summary>A escolha da pessoa no botão "leve" (o sistema pode forçar o modo leve mesmo desligada).</summary>
     void EscolherLeve(bool leve);
-    /// <summary>A ordem do fichário, guardada neste aparelho, por conta.</summary>
-    IReadOnlyList<string> Ordem { get; set; }
+    /// <summary>A ordem do fichário da conta, como está neste aparelho.</summary>
+    IReadOnlyList<string> Ordem { get; }
+    /// <summary>A pessoa arrumou: as insígnias que a página mostra, na ordem nova (vazia limpa). Vale na hora e segue para a conta.</summary>
+    void Arrumar(IReadOnlyList<string> ids);
+    /// <summary>A página pediu o próprio fichário: se a leitura da conta está velha, pede outra.</summary>
+    void AbriuOMeu();
     IReadOnlyList<string> DicasVistas { get; }
     void MarcarDicas(IReadOnlyList<string> ids);
     JsonObject Molduras();
@@ -355,7 +359,7 @@ public sealed partial class PonteDoFichario
     {
         var alvo = Texto(dados["id"], 20);
         if (alvo == null || (alvo != "eu" && !IdDeConta().IsMatch(alvo))) throw Forma();
-        if (alvo == "eu" || alvo == _app.ContaId) _visualDaPagina = (_app.ContaId, _app.Meu?.Visual);
+        if (alvo == "eu" || alvo == _app.ContaId) { _visualDaPagina = (_app.ContaId, _app.Meu?.Visual); _app.AbriuOMeu(); }
         return Fichario(alvo);
     }
 
@@ -539,7 +543,8 @@ public sealed partial class PonteDoFichario
         var ids = IdsDaLista(dados["ordem"], TetoDaOrdem);
         ExigirConta();
         var minhas = Minhas(PorId());
-        _app.Ordem = ids.Where(minhas.Contains).ToList();
+        var pedida = ids.Where(minhas.Contains).ToList();
+        if (ids.Count == 0 || pedida.Count > 0) _app.Arrumar(pedida);   // só a lista vazia de propósito limpa: a que ficou vazia pelo filtro não apaga nada
         return Fichario("eu");
     }
 

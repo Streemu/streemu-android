@@ -122,7 +122,8 @@ static partial class SandboxDev
                 if (i.HasExtra("folga")) Ui.FicharioWeb.Folga = i.GetIntExtra("folga", 6);   // --ei folga 1: sem a sobra que aumenta a cota da WebView
                 if (i.HasExtra("quadros")) Ui.FicharioWeb.QuadrosPorSegundo = i.GetIntExtra("quadros", 60);   // --ei quadros 0: na cadência da tela
                 return await FicharioAsync(acao, i.GetStringExtra("conta"), i.GetBooleanExtra("ligado", false));
-            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: fichario_abrir, fichario_estado, fichario_forcar, insignia_abrir, insignia_revelar, insignia_virar, insignia_proxima, insignia_todas, ping, entrar, sair, estado, capacidade, grupo, foto_definir, foto_remover, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair, live_assistir, live_sair, live_transmitir, live_parar, live_controles, live_aproximar, reagir, reagir_campo, reagir_grade, reagir_busca, reacoes_responder, reacoes_permitir, reacoes_silenciar, reacoes_ouvir, emotes, emotes_abrir, emotes_enviar, emotes_renomear, emotes_remover.");
+            case "fichario_ordem": return await OrdemDoFicharioAsync(c, i.GetStringExtra("ids"));
+            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: fichario_abrir, fichario_estado, fichario_forcar, fichario_ordem, insignia_abrir, insignia_revelar, insignia_virar, insignia_proxima, insignia_todas, ping, entrar, sair, estado, capacidade, grupo, foto_definir, foto_remover, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair, live_assistir, live_sair, live_transmitir, live_parar, live_controles, live_aproximar, reagir, reagir_campo, reagir_grade, reagir_busca, reacoes_responder, reacoes_permitir, reacoes_silenciar, reacoes_ouvir, emotes, emotes_abrir, emotes_enviar, emotes_renomear, emotes_remover.");
             default: return Falha("acao_desconhecida", "Não existe a ação '" + acao + "'.");
         }
     }
@@ -312,6 +313,31 @@ static partial class SandboxDev
         var estado = await Task.WhenAny(espera.Task, Task.Delay(4000)) == espera.Task ? espera.Task.Result : null;
         var saida = Ok();
         saida["fichario"] = estado;
+        return saida;
+    }
+
+    /// <summary><c>fichario_ordem [--es ids a,b,c]</c>: com ids, arruma o próprio fichário pelo mesmo pedido da página (<c>fichario.ordem</c>) e espera o envio; sem ids, só lê. Devolve a ordem do aparelho, se está pendente e se a conta guarda (nulo = ainda não leu).</summary>
+    static async Task<JsonObject> OrdemDoFicharioAsync(Context c, string? ids)
+    {
+        if (!Sessao.Conta.TemConta) return Falha("sem_conta", "Nenhuma conta: use entrar antes.");
+        Insignias.FicharioDoApp.Garantir(c);
+        var ordem = Insignias.FicharioDoApp.OrdemDaConta;
+        static JsonArray Lista(IEnumerable<string> itens) => new(itens.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray());
+        JsonNode? naPagina = null;
+        if (ids != null)
+        {
+            var ponte = new Insignias.PonteDoFichario(new Insignias.FonteDoFichario(c, null, new Ui.GavetaDePacotes()));
+            var pedido = new JsonObject { ["v"] = 1, ["id"] = "sandbox", ["tipo"] = "fichario.ordem", ["dados"] = new JsonObject { ["ordem"] = Lista(ids.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) } };
+            var resposta = JsonNode.Parse(await ponte.ResponderAsync(pedido.ToJsonString()) ?? "{}");
+            if (resposta?["ok"]?.GetValue<bool>() != true) return Falha("recusado", JsonSeguro.Texto(resposta?["erro"]?["frase"]) ?? "O pedido não teve resposta.");
+            naPagina = resposta["dados"]?["ordem"]?.DeepClone();
+            for (int n = 0; n < 40 && ordem.Pendente && ordem.NaConta == true; n++) await Task.Delay(100);   // o primeiro envio sai na hora
+        }
+        var saida = Ok();
+        saida["ordem"] = Lista(ordem.Local);
+        saida["pendente"] = ordem.Pendente;
+        saida["na_conta"] = ordem.NaConta;
+        saida["na_pagina"] = naPagina;
         return saida;
     }
 

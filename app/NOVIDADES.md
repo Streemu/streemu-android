@@ -4,6 +4,9 @@ frases curtas, sem causa técnica e sem nome de pessoa (o arquivo vai para o rep
 PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última versão); quem lança renomeia a seção para a versão.
 -->
 
+## 0.1.49 — 2026-12-29
+- **A ordem das insígnias é a mesma no celular e no computador:** arrumou o fichário em um, aparece no outro.
+
 ## 0.1.48 — 2026-12-29
 - **O fichário do computador no celular:** a capa que abre com zíper, a folha de 9, a insígnia em destaque na tela inteira e o Ateliê. Em aparelhos mais simples, ou durante uma live, abre o fichário de antes.
 - **Insígnia em tela cheia:** a nova chega de costas e você toca para virar (ou vira todas de uma vez) e já pode usar. Depois de virar, ela ganha a moldura e os efeitos do PC (nos celulares que aguentam). A insígnia grande ficou maior, e usar ou destacar não fecha mais a tela.

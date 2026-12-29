@@ -16,7 +16,7 @@ namespace Streemu.Proto.Insignias;
 /// </summary>
 sealed class FonteDoFichario : IAppDoFichario
 {
-    const string Preferencias = "fichario_web";
+    internal const string Preferencias = "fichario_web";
     const int LadoDoAvatar = 72;
     const string Ocupado = "Ainda salvando a escolha anterior. Tente de novo em instantes.";
 
@@ -122,11 +122,9 @@ sealed class FonteDoFichario : IAppDoFichario
 
     public void EscolherLeve(bool leve) => Guardado.Edit()!.PutBoolean("leve", leve)!.Apply();
 
-    public IReadOnlyList<string> Ordem
-    {
-        get => ContaId is { } c && Guardado.GetString("ordem:" + c, null) is { Length: > 0 } t ? t.Split(',') : [];
-        set { if (ContaId is { } c) Guardado.Edit()!.PutString("ordem:" + c, string.Join(",", value))!.Apply(); }
-    }
+    public IReadOnlyList<string> Ordem => FicharioDoApp.OrdemDaConta.Local;
+    public void Arrumar(IReadOnlyList<string> ids) => FicharioDoApp.OrdemDaConta.Arrumar(ids);
+    public void AbriuOMeu() => FicharioDoApp.RelerSeVelho();
 
     public IReadOnlyList<string> DicasVistas => Guardado.GetString("dicas", null) is { Length: > 0 } t ? t.Split(',') : [];
 

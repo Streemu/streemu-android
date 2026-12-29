@@ -158,6 +158,11 @@ public partial class MainActivity : Android.App.Activity
         Atualizacao.Mostrar(this);
         ConferirConvite();
         RevelarGuardadas();   // MainActivity.Fichario.cs: a revelação que chegou com o app em segundo plano
+        if (_subtela == Subtela.Fichario && _ficharioDe == null)
+        {
+            Insignias.FicharioDoApp.RelerSeVelho();   // o fichário ficou aberto: a ordem pode ter mudado no computador
+            _raiz.PostDelayed(() => { if (_visivel && _subtela == Subtela.Fichario && _ficharioDe == null) Insignias.FicharioDoApp.RelerSeFalhou(); }, 8000);   // ao desbloquear, a rede pode ainda estar voltando
+        }
         // voltando do navegador: o campo do código já pronto para digitar
         if (_codigo != null) { _codigo.RequestFocus(); MostrarTeclado(_codigo); }
         _raiz.PostDelayed(AvisarEmotesNovos, 1500);   // o que chegou com o app fora da frente, ou durante a live

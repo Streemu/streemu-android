@@ -105,9 +105,10 @@ public sealed partial class ContaLeve
 
     /// <summary>
     /// GET ou POST com o token da conta. Um 401 renova o token e repete uma vez; <c>conta_invalida</c> apaga a conta.
+    /// Com <paramref name="soDaConta"/>, desiste se a conta do aparelho já é outra quando o token chega: o pedido de uma não sai com o token da outra.
     /// Quando não há resposta utilizável, <c>Texto</c> traz a frase (sem conta, sessão encerrada ou sem rede).
     /// </summary>
-    async Task<(HttpStatusCode Status, JsonObject? Json, string? Texto)> ChamarComTokenAsync(HttpMethod metodo, string caminho, JsonObject? corpo)
+    async Task<(HttpStatusCode Status, JsonObject? Json, string? Texto)> ChamarComTokenAsync(HttpMethod metodo, string caminho, JsonObject? corpo, string? soDaConta = null)
     {
         bool tinhaConta = TemConta;
         var servidor = Servidor;
@@ -117,6 +118,7 @@ public sealed partial class ContaLeve
             var token = await AcessoAsync(forcar: tentativa == 1);
             if (token == null || servidor == null)
                 return (0, null, TemConta ? TextoSemRede : tinhaConta ? FraseSessaoEncerrada : "Entre na sua conta primeiro.");
+            if (soDaConta != null && ContaId != soDaConta) return (0, null, TextoSemRede);
             r = await EnviarAsync(metodo, servidor + caminho, corpo, token);
             if (r.Status == 0) return (0, null, TextoSemRede);
             if (r.Status != HttpStatusCode.Unauthorized) break;

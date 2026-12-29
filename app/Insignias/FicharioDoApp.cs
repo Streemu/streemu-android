@@ -97,6 +97,49 @@ static class FicharioDoApp
     static string? _lidoDe; // a conta cujo fichário já veio do servidor nesta execução (o do disco pode não ter o que foi escolhido no PC)
     static DateTime _lidoEm = DateTime.MinValue;
     static readonly TimeSpan VidaDoVisual = TimeSpan.FromSeconds(30); // mais velho que isto, relê antes de gravar por cima
+    static readonly TimeSpan LeituraRecente = TimeSpan.FromSeconds(5); // abrir o fichário relê se a última leitura é mais velha: a ordem arrumada no computador aparece
+
+    /// <summary>A ordem das insígnias, que é da conta (<see cref="OrdemDoFichario"/>): a tela arruma por ela e toda leitura da conta passa por ela.</summary>
+    internal static readonly OrdemDoFichario OrdemDaConta = new(new OrdemNasPreferencias(), () => Sessao.Conta.TemConta ? Sessao.Conta.ContaId : null,
+        // transmitindo, nada de rede do fichário: fica pendente e a leitura de depois da live reenvia
+        (conta, ids) => ServicoTransmissao.AoVivo ? Task.FromResult(new EnvioDaOrdem(false)) : Task.Run(() => Sessao.Conta.DefinirOrdemDoFicharioAsync(conta, ids)), RelerAposRecusaAsync, Sessao.Avisar);
+
+    /// <summary>A cópia da ordem neste aparelho, nas preferências do fichário web (a chave "ordem:" é a de antes: ninguém perde a arrumação).</summary>
+    sealed class OrdemNasPreferencias : IGuardaDaOrdem
+    {
+        static ISharedPreferences? P => _app?.GetSharedPreferences(FonteDoFichario.Preferencias, FileCreationMode.Private);
+        public IReadOnlyList<string> Ler(string conta) => P?.GetString("ordem:" + conta, null) is { Length: > 0 } t ? t.Split(',') : [];
+        public void Gravar(string conta, IReadOnlyList<string> ordem) => P?.Edit()!.PutString("ordem:" + conta, string.Join(",", ordem))!.Apply();
+        public bool Pendente(string conta) => P?.GetBoolean("ordem_pendente:" + conta, false) == true;
+        public void MarcarPendente(string conta, bool pendente)
+        {
+            var e = P?.Edit();
+            if (e == null) return;
+            if (pendente) e.PutBoolean("ordem_pendente:" + conta, true); else e.Remove("ordem_pendente:" + conta);
+            e.Apply();
+        }
+    }
+
+    /// <summary>A pessoa abriu o próprio fichário: relê a conta, salvo se acabou de ler. Sem laço: a leitura que avisa a tela já a deixa recente (e depois de falha vale o intervalo de <see cref="AtualizarMeu"/>).</summary>
+    public static void RelerSeVelho()
+    {
+        if (_lidoDe != Sessao.Conta.ContaId || DateTime.UtcNow - _lidoEm > LeituraRecente) AtualizarMeu(forcar: true);
+    }
+
+    /// <summary>A última leitura falhou: tenta mais uma vez, sem esperar o minuto de <see cref="AtualizarMeu"/>. Quem chama garante que é uma vez só.</summary>
+    public static void RelerSeFalhou()
+    {
+        if (_falhouEm == DateTime.MinValue) return;
+        _falhouEm = DateTime.MinValue;
+        AtualizarMeu(forcar: true);
+    }
+
+    /// <summary>O servidor recusou um id da ordem: a leitura nova diz o que a conta tem, e a ordem reenvia filtrada.</summary>
+    static async Task RelerAposRecusaAsync()
+    {
+        if (ServicoTransmissao.AoVivo) return;
+        if (await RelerAsync()) Sessao.Avisar();
+    }
 
     /// <summary>Um pedido do Ateliê está no ar: os botões ficam apagados e um segundo toque não sai.</summary>
     public static bool AtelieOcupado => _noAtelie == 1;
@@ -107,6 +150,7 @@ static class FicharioDoApp
         lock (_travaMeu) { _meu = null; _donoDoMeu = null; }
         Amigo = null; AmigoId = null; AmigoFalhou = false; AmigoIndisponivel = false; _ultimaDaConta = DateTime.MinValue; _falhouEm = DateTime.MinValue; _vistas.Clear(); RevelarAoChegar = false;
         _lidoDe = null; _enfeitesEnviados.Clear();
+        OrdemDaConta.Esquecer();
         GuardarVistas();
         try { if (_arquivoMeu.Length > 0) File.Delete(_arquivoMeu); } catch (Exception) { }
     }
@@ -128,7 +172,7 @@ static class FicharioDoApp
             {
                 var contaDoPedido = Sessao.Conta.ContaId; // a conta pode trocar durante o pedido: a resposta de uma não vale para outra
                 var catalogo = await _arte.AtualizarCatalogoAsync();
-                int versao = Volatile.Read(ref _versaoDoAtelie), versaoDaEscolha = Volatile.Read(ref _versaoDaEscolha);
+                int versao = Volatile.Read(ref _versaoDoAtelie), versaoDaEscolha = Volatile.Read(ref _versaoDaEscolha), versaoDaOrdem = OrdemDaConta.Versao;
                 var novo = await Sessao.Conta.FicharioAsync(null, catalogo?.Ids);
                 _ultimaDaConta = DateTime.UtcNow;
                 if (novo == null) _falhouEm = DateTime.UtcNow;
@@ -152,6 +196,8 @@ static class FicharioDoApp
                     // só avisa se algo novo chegou (ou se a tela pediu para redesenhar com bilhetes novos e a consulta deu certo)
                     if (antes != depois) { mudou = true; Guardar(); }
                     else if (redesenhar) mudou = true;
+                    // a ordem vem fora do Retrato (mora nas preferências): a que a conta trouxe também redesenha
+                    if (OrdemDaConta.Lida(contaDoPedido, novo, versaoDaOrdem)) mudou = true;
                     if (!_vistas.IsEmpty) _ = EnviarVistasAsync();
                     novas = RevelarAoChegar ? NovasParaRevelar(novo) : null;
                     if (novas != null) RevelarAoChegar = false;
@@ -176,7 +222,7 @@ static class FicharioDoApp
         try
         {
             var dono = Sessao.Conta.ContaId;
-            int versaoDaEscolha = Volatile.Read(ref _versaoDaEscolha);
+            int versaoDaEscolha = Volatile.Read(ref _versaoDaEscolha), versaoDaOrdem = OrdemDaConta.Versao;
             var novo = await Sessao.Conta.FicharioAsync(null, _arte?.Catalogo?.Ids);
             if (novo == null || dono == null || dono != Sessao.Conta.ContaId) return false;
             if (!_vistas.IsEmpty) novo = novo with { Novas = novo.Novas.Where(n => !_vistas.ContainsKey(n)).ToList() };
@@ -184,6 +230,7 @@ static class FicharioDoApp
             lock (_travaMeu) { _meu = ComAsEscolhas(novo, versaoDaEscolha); _donoDoMeu = dono; }
             _lidoDe = dono; _lidoEm = DateTime.UtcNow;
             Guardar();
+            OrdemDaConta.Lida(dono, novo, versaoDaOrdem);
             return true;
         }
         catch (Exception e) { LogApp.Info("[insignias] reler: " + e.GetType().Name); return false; }

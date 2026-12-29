@@ -33,6 +33,13 @@ public sealed record FicharioDaConta(
     /// <summary>Quando a própria conta ganhou cada insígnia (<c>desde</c>, ISO 8601); só o fichário próprio.</summary>
     public IReadOnlyDictionary<string, DateTimeOffset> Desde { get; init; } = new Dictionary<string, DateTimeOffset>();
 
+    /// <summary>Os <c>itens</c> crus que o servidor diz que a conta tem (cor também é item), sem o filtro do catálogo nem dos bilhetes: é o que decide o que da ordem pode subir. Nulo sem o campo. Só da rede, não vai para o disco.</summary>
+    public IReadOnlyList<string>? Posse { get; init; }
+    /// <summary>A resposta trouxe o campo <c>ordem</c>: o servidor guarda a ordem desta conta (chave ausente = servidor antigo ou conta não liberada). Só da rede, não vai para o disco: o guardado nunca pode valer como "o servidor disse".</summary>
+    public bool OrdemNaConta { get; init; }
+    /// <summary>A ordem guardada na conta; com <see cref="OrdemNaConta"/>, nulo = nunca guardou e lista (mesmo vazia) = vale.</summary>
+    public IReadOnlyList<string>? Ordem { get; init; }
+
     /// <summary>O acabamento (0 a 3) com que esta conta mostra a insígnia: o em uso no Ateliê (a própria) ou o que veio no fichário do amigo.</summary>
     public int AcabamentoDe(string id) => Atelie != null ? (Atelie.Cartas.TryGetValue(id, out var c) ? c.EmUso : 0) : Acabamentos.GetValueOrDefault(id);
 
@@ -90,8 +97,12 @@ public sealed record FicharioDaConta(
         if (j["desde"] is JsonObject de)
             foreach (var (id, no) in de.Take(500))
                 if (JsonSeguro.Texto(no) is { Length: <= 40 } t && DateTimeOffset.TryParse(t, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var quando)) desde[id] = quando;
+        var posse = j["itens"] is JsonArray pa ? Textos(pa) : null;
+        // os três estados do campo "ordem": ausente, null (nunca guardou) e lista; valor de outro tipo conta como ausente, para nunca apagar a ordem do aparelho
+        bool temOrdem = j.TryGetPropertyValue("ordem", out var noOrdem) && (noOrdem == null || noOrdem is JsonArray);
+        var guardada = temOrdem && noOrdem is JsonArray oa ? IdsDaOrdem(oa) : null;
         return new FicharioDaConta(ids, emUso != null && ids.Contains(emUso) ? emUso : null, nivelConta, ProgressoDeNivel.DoJson(j), fracao, niveis, bilhetes, liberada, esconder)
-        { Novas = novas, Destaque = destaque, Molduras = molduras, Visual = visual, Cor = Curto(j["cor"], 40), Atelie = AtelieDaConta.DoJson(j["atelie"]), Acabamentos = acabamentos, Copias = copias, Desde = desde };
+        { Novas = novas, Destaque = destaque, Molduras = molduras, Visual = visual, Cor = Curto(j["cor"], 40), Atelie = AtelieDaConta.DoJson(j["atelie"]), Acabamentos = acabamentos, Copias = copias, Desde = desde, Posse = posse, OrdemNaConta = temOrdem, Ordem = guardada };
     }
 
     // o valor de um enfeite que este app ainda não conhece é guardado como veio: ao salvar o fichário ele volta igual, sem apagar o que a pessoa escolheu no PC
@@ -122,6 +133,8 @@ public sealed record FicharioDaConta(
     }
 
     internal static List<string> TextosDe(JsonArray a) => Textos(a);
+
+    internal static List<string> IdsDaOrdem(JsonArray a) => a.Select(JsonSeguro.Texto).OfType<string>().Where(ContaLeve.IdDeInsignia).Distinct().Take(OrdemDoFichario.Teto).ToList();
 
     static List<string> Textos(JsonArray a)
     {
@@ -217,7 +230,7 @@ public sealed partial class ContaLeve
         catch (Exception e) { Log.Info("[insignias] esconder: " + e.GetType().Name); return (false, TextoGenerico); }
     }
 
-    static bool IdDeInsignia(string? id) => id is { Length: > 0 and <= 40 } && id.All(ch => char.IsAsciiLetterLower(ch) || char.IsAsciiDigit(ch) || ch == '-');
+    internal static bool IdDeInsignia(string? id) => id is { Length: > 0 and <= 40 } && id.All(ch => char.IsAsciiLetterLower(ch) || char.IsAsciiDigit(ch) || ch == '-');
 
     /// <summary>
     /// Avisa o servidor de que a pessoa já viu a revelação destas insígnias (<c>POST /conta/insignia/vista</c>, corpo <c>{itens:[ids]}</c>, 1 a 50). Devolve o que ainda é novo (o servidor responde <c>novas</c>).
@@ -247,6 +260,24 @@ public sealed partial class ContaLeve
             return (false, FraseDeInsignia(j), null);
         }
         catch (Exception e) { Log.Info("[insignias] destaque: " + e.GetType().Name); return (false, TextoGenerico, null); }
+    }
+
+    /// <summary>
+    /// Grava a ordem das insígnias do fichário (<c>POST /conta/fichario-ordem</c>, <c>{ordem:[ids]}</c>, até 500 sem repetir, só insígnias da conta; troca a lista inteira, vazia limpa).
+    /// Só vale para a <paramref name="conta"/> dita: se a do aparelho já é outra, nada sai. Ok traz a ordem que o servidor guardou. Toda falha é silenciosa (quem chama guarda e reenvia); só "id que não é da conta" é dito à parte. Não lança.
+    /// </summary>
+    public async Task<EnvioDaOrdem> DefinirOrdemDoFicharioAsync(string conta, IReadOnlyList<string> ids)
+    {
+        try
+        {
+            if (ids.Count > OrdemDoFichario.Teto || ids.Distinct().Count() != ids.Count || !ids.All(IdDeInsignia)) return new(false);
+            var (st, j, texto) = await ChamarComTokenAsync(HttpMethod.Post, "/conta/fichario-ordem", new JsonObject { ["ordem"] = new JsonArray(ids.Select(i => (JsonNode)JsonValue.Create(i)!).ToArray()) }, conta);
+            if (texto != null) return new(false);
+            // só vale como aceito com a lista na resposta: um 200 de página de login do Wi-Fi não pode limpar a pendência
+            if (st == HttpStatusCode.OK && j?["erro"] == null && j?["ordem"] is JsonArray a) return new(true, FicharioDaConta.IdsDaOrdem(a));
+            return new(false, ItemIndisponivel: JsonSeguro.Texto(j?["erro"]) == "item_indisponivel");
+        }
+        catch (Exception e) { Log.Info("[insignias] ordem do fichário: " + e.GetType().Name); return new(false); }
     }
 
     /// <summary>Escolhe a moldura de uma insígnia (<c>POST /conta/insignia</c>, <c>{moldura, moldura_de}</c>; <paramref name="moldura"/> nulo volta a acompanhar o nível, 0 é sem moldura). O servidor recusa acima do nível alcançado.</summary>
