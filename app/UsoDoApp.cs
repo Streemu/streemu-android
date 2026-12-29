@@ -45,6 +45,7 @@ static class UsoDoApp
         try
         {
             var sala = Sessao.Sala;
+            Sessao.PassoDosEmotes(AlgoEmUso());
             bool pronto = Sessao.Iniciada && Sessao.Conta.TemConta && sala is { Connected: true };
             bool uso = pronto && (_pulso.Pendentes > 0 || AlgoEmUso());   // pendente precisa do passo a 1 s: é ele que manda o que sobrou quando o último recurso para
             System.Text.Json.Nodes.JsonObject? mensagem;

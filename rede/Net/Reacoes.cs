@@ -20,41 +20,78 @@ public static class Reacoes
     /// <summary>Quando repetir o <see cref="Ola"/> sem resposta, contado da conexão: o túnel já repete cada mensagem, isto cobre a perda das três.</summary>
     public static readonly IReadOnlyList<int> EsperasDoOlaMs = [2000, 6000, 15000];
 
-    /// <summary>Os emotes da Mumu (spec 041, 4.1): <c>:id:</c> no próprio texto, então o protocolo não muda e quem não conhece lê o código. A mesma lista, na mesma ordem, em <c>reacoes-modelo.ts</c>.</summary>
-    public static readonly IReadOnlyList<string> Emotes = ["smug", "yesyes", "clueless", "sussy", "ragey", "giggles", "gigachad", "jam", "nerd", "donowall", "wajaja",
-        "neko", "sadge", "surto", "nono", "notas", "grana", "serio", "danca", "feliz", "rave"];
+    /// <summary>Os nomes e a tabela dos animados da lista embutida (a reserva, gerada de <c>emotes/emotes.json</c>). Quem resolve um código de verdade é o <see cref="IResolvedorDeEmotes"/>.</summary>
+    public static IReadOnlyList<string> Emotes { get; } = [.. EmotesDaReserva.Lista.Where(e => e.Estado == EstadoDoEmote.Ativo).Select(e => e.Nome)];
+    public static IReadOnlyDictionary<string, (int Quadros, int Ms)> Animados { get; } = EmotesDaReserva.Lista.Where(e => e.Animado).ToDictionary(e => e.Nome, e => (e.Quadros, e.Ms));
 
-    /// <summary>Os que se mexem (spec 060): quantos quadros a tira tem e quanto dura cada um. A mesma tabela em <c>reacoes-modelo.ts</c>.</summary>
-    public static readonly IReadOnlyDictionary<string, (int Quadros, int Ms)> Animados = new Dictionary<string, (int, int)>
-    {
-        ["smug"] = (6, 45), ["jam"] = (16, 60), ["wajaja"] = (12, 50), ["yesyes"] = (10, 50), ["giggles"] = (12, 40), ["ragey"] = (24, 50), ["donowall"] = (20, 60),
-        ["neko"] = (20, 60), ["sadge"] = (24, 60), ["surto"] = (12, 70), ["nono"] = (8, 55), ["notas"] = (16, 60), ["grana"] = (26, 60), ["serio"] = (19, 95),
-        ["danca"] = (16, 60), ["feliz"] = (10, 54), ["rave"] = (16, 60),
-    };
-
-    /// <summary>A mensagem em pedaços, na ordem; juntar os <c>Texto</c> devolve o original. Só o código exato e minúsculo vira emote.</summary>
-    public static IReadOnlyList<PedacoDeReacao> Partir(string texto)
+    /// <summary>A mensagem em pedaços, na ordem; juntar os <c>Texto</c> devolve o original. Só o código exato e minúsculo de um emote conhecido vira emote.</summary>
+    /// <param name="emotes">Quem resolve os códigos; nulo = só os embutidos.</param>
+    /// <param name="ids">O campo <c>emotes</c> da mensagem (nome e id), se veio.</param>
+    public static IReadOnlyList<PedacoDeReacao> Partir(string texto, IResolvedorDeEmotes? emotes = null, IReadOnlyDictionary<string, string>? ids = null)
     {
         var pedacos = new List<PedacoDeReacao>();
         int solto = 0;
         for (int i = 0; i < texto.Length;)
         {
-            if (EmoteEm(texto, i) is not { } id) { i++; continue; }
+            if (EmoteEm(texto, i, emotes ?? ConjuntoDeEmotes.Reserva, ids) is not { } nome) { i++; continue; }
             if (i > solto) pedacos.Add(new(texto[solto..i], null));
-            pedacos.Add(new(texto.Substring(i, id.Length + 2), id));
-            solto = i += id.Length + 2;
+            pedacos.Add(new(texto.Substring(i, nome.Length + 2), nome));
+            solto = i += nome.Length + 2;
         }
         if (solto < texto.Length) pedacos.Add(new(texto[solto..], null));
         return pedacos;
     }
 
-    static string? EmoteEm(string texto, int i) => texto[i] != ':' ? null
-        : Emotes.FirstOrDefault(id => i + id.Length + 1 < texto.Length && texto[i + id.Length + 1] == ':' && string.CompareOrdinal(texto, i + 1, id, 0, id.Length) == 0);
+    static string? EmoteEm(string texto, int i, IResolvedorDeEmotes emotes, IReadOnlyDictionary<string, string>? ids)
+    {
+        if (texto[i] != ':' || i + 1 >= texto.Length) return null;
+        int fim = texto.IndexOf(':', i + 1, Math.Min(21, texto.Length - i - 1));
+        if (fim < 0) return null;
+        string nome = texto[(i + 1)..fim];
+        return RegrasDeEmotes.NomeValido(nome) && emotes.Achar(nome, ids?.GetValueOrDefault(nome)) != null ? nome : null;
+    }
 
     public static JsonObject MontarOla() => new() { ["type"] = Ola, ["v"] = Versao };
     public static JsonObject MontarEstado(bool pode) => new() { ["type"] = Estado, ["v"] = Versao, ["pode"] = pode };
-    public static JsonObject MontarReacao(string texto) => new() { ["type"] = Reacao, ["texto"] = texto };
-    public static JsonObject MontarReacaoDe(string de, string nome, string texto) => new() { ["type"] = ReacaoDe, ["de"] = de, ["nome"] = nome, ["texto"] = texto };
+    public static JsonObject MontarReacao(string texto, IReadOnlyDictionary<string, string>? emotes = null) => ComEmotes(new() { ["type"] = Reacao, ["texto"] = texto }, emotes);
+    public static JsonObject MontarReacaoDe(string de, string nome, string texto, IReadOnlyDictionary<string, string>? emotes = null) =>
+        ComEmotes(new() { ["type"] = ReacaoDe, ["de"] = de, ["nome"] = nome, ["texto"] = texto }, emotes);
+
+    static JsonObject ComEmotes(JsonObject msg, IReadOnlyDictionary<string, string>? emotes)
+    {
+        if (emotes is { Count: > 0 }) msg["emotes"] = new JsonObject(emotes.Take(RegrasDeEmotes.MaximoPorMensagem).Select(e => KeyValuePair.Create(e.Key, (JsonNode?)JsonValue.Create(e.Value))));
+        return msg;
+    }
+
+    /// <summary>
+    /// O campo opcional <c>emotes</c> (spec 061, 6.6): os ids dos emotes de grupo do texto. Confere a forma e se o <c>:nome:</c> está no texto (o host repassa o que não conhece), guarda até 10 pares e nulo = não veio nada que preste.
+    /// O id recebido nunca vira download: só serve para escolher entre o que o próprio catálogo já tem.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string>? LerEmotes(JsonObject msg)
+    {
+        try
+        {
+            if (msg["emotes"] is not JsonObject campo) return null;
+            var emotes = new Dictionary<string, string>(StringComparer.Ordinal);
+            string texto = LerReacao(msg);
+            foreach (var (nome, valor) in campo)
+            {
+                if (emotes.Count >= RegrasDeEmotes.MaximoPorMensagem) break;
+                if (RegrasDeEmotes.NomeValido(nome) && texto.Contains($":{nome}:", StringComparison.Ordinal) && valor is JsonValue v && v.TryGetValue(out string? id) && RegrasDeEmotes.IdValido(id)) emotes[nome] = id!;
+            }
+            return emotes.Count > 0 ? emotes : null;
+        }
+        catch (ArgumentException) { return null; } // chave repetida só estoura na leitura
+    }
+
+    /// <summary>O que vai no campo <c>emotes</c> de uma mensagem minha: nome e id dos emotes de grupo do texto. Nulo = só globais.</summary>
+    public static IReadOnlyDictionary<string, string>? EmotesDoTexto(string texto, IResolvedorDeEmotes emotes)
+    {
+        var ids = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var p in Partir(texto, emotes))
+            if (ids.Count < RegrasDeEmotes.MaximoPorMensagem && p.Emote != null && emotes.Achar(p.Emote) is { DeGrupo: true } e) ids[p.Emote] = e.Id;
+        return ids.Count > 0 ? ids : null;
+    }
 
     /// <summary>O tipo, se a mensagem é das reações; nulo nas outras. Nunca lança: o conteúdo vem de outro PC.</summary>
     public static string? Tipo(JsonObject msg) => Texto(msg, "type") is Ola or Estado or Reacao or ReacaoDe ? Texto(msg, "type") : null;
@@ -78,7 +115,7 @@ public static class Reacoes
     /// Uma linha, sem o que estraga a tela dos outros: controles, marcas de direção (inverteriam o nome ao lado) e pilhas de acentos. Ficam as peças de emoji: ZWJ, variação e as tags das bandeiras.
     /// O corte respeita o caractere visível. Letra desconhecida passa: é o emoji mais novo que este Windows.
     /// </summary>
-    public static string Limpar(string? texto, int maximo = MaximoDeTexto)
+    public static string Limpar(string? texto, int maximo = MaximoDeTexto, IResolvedorDeEmotes? emotes = null)
     {
         if (string.IsNullOrEmpty(texto)) return "";
         var sb = new StringBuilder(Math.Min(texto.Length, maximo * 2));
@@ -110,20 +147,20 @@ public static class Reacoes
             if (espaco) { sb.Append(' '); espaco = false; }
             sb.Append(r.ToString());
         }
-        return visivel ? Cortar(sb.ToString(), maximo).TrimEnd() : "";
+        return visivel ? Cortar(sb.ToString(), maximo, emotes).TrimEnd() : "";
     }
 
     // letras que ocupam lugar e não desenham nada: uma mensagem só delas seria um cartão vazio
     static bool EmBranco(int r) => r is 0x2800 or 0x3164 or 0x115F or 0x1160 or 0xFFA0 or 0x034F;
 
-    static string Cortar(string s, int maximo)
+    static string Cortar(string s, int maximo, IResolvedorDeEmotes? emotes)
     {
         if (s.Length <= maximo) return s;
         int fim = 0;
         while (fim < s.Length && StringInfo.GetNextTextElementLength(s, fim) is var n && fim + n <= maximo) fim += n;
         // um código partido apareceria como ":smu": sai inteiro
         int inicio = 0;
-        foreach (var p in Partir(s))
+        foreach (var p in Partir(s, emotes))
         {
             if (p.Emote != null && inicio < fim && inicio + p.Texto.Length > fim) return s[..inicio];
             inicio += p.Texto.Length;
@@ -132,10 +169,10 @@ public static class Reacoes
     }
 
     /// <summary>Só emoji ou emote, e poucos: aparece grande.</summary>
-    public static bool SoEmoji(string texto)
+    public static bool SoEmoji(string texto, IResolvedorDeEmotes? emotes = null, IReadOnlyDictionary<string, string>? ids = null)
     {
         int quantos = 0;
-        foreach (var pedaco in Partir(texto))
+        foreach (var pedaco in Partir(texto, emotes, ids))
         {
             if (pedaco.Emote != null) { if (++quantos > EmojisGrandes) return false; continue; }
             for (int i = 0; i < pedaco.Texto.Length;)

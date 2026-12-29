@@ -9,7 +9,7 @@ using Streemu.Net;
 
 namespace Streemu.Proto.Ui;
 
-// O desenho dos emotes da Mumu: no meio do texto (TextoComEmotes), sozinho num botão (BotaoDeEmote) e o relógio que os mexe. Cada quadro só invalida: o texto e o layout não são refeitos.
+// O desenho dos emotes: no meio do texto (TextoComEmotes), sozinho num botão (BotaoDeEmote) e o relógio que os mexe. Cada quadro só invalida: o texto e o layout não são refeitos.
 
 /// <summary>Quem desenha emote que se mexe.</summary>
 interface IComEmotes
@@ -28,7 +28,7 @@ static class RelogioDeEmotes
         public Java.Lang.Runnable Passo = null!;
     }
 
-    // na grade são 17 ritmos diferentes: sem juntar os passos, cada um acordaria a tela na sua hora, com os vídeos rodando
+    // na grade são muitos ritmos diferentes: sem juntar os passos, cada um acordaria a tela na sua hora, com os vídeos rodando
     const int PassoMinimoMs = 33;
     static readonly Dictionary<View, DaJanela> _janelas = [];
     static readonly Dictionary<IComEmotes, View> _onde = [];
@@ -71,15 +71,15 @@ static class RelogioDeEmotes
     }
 
     /// <summary>O quadro de um emote <paramref name="passados"/> ms depois de começar; -1 = parado. <paramref name="porMs"/> nulo = enquanto à vista; senão, em voltas inteiras.</summary>
-    public static int Quadro(string id, long passados, long? porMs)
+    public static int Quadro(Emote e, long passados, long? porMs)
     {
-        if (!Reacoes.Animados.TryGetValue(id, out var a)) return -1;
-        long volta = a.Quadros * (long)a.Ms;
+        if (!e.Animado || e.Ms <= 0) return -1;
+        long volta = e.Quadros * (long)e.Ms;
         if (porMs is { } p && passados >= (p + volta - 1) / volta * volta) return -1;
-        return (int)(passados / a.Ms % a.Quadros);
+        return (int)(passados / e.Ms % e.Quadros);
     }
 
-    public static long AteMudar(string id, long passados) => Reacoes.Animados[id].Ms - passados % Reacoes.Animados[id].Ms;
+    public static long AteMudar(Emote e, long passados) => e.Ms - passados % e.Ms;
 }
 
 /// <summary>O texto de uma mensagem com os emotes no meio. Começa parado; <see cref="Mexer"/> liga o movimento.</summary>
@@ -120,9 +120,9 @@ sealed class TextoComEmotes : TextView, IComEmotes
     public void Esvaziar() => _emotes.Clear();
 
     /// <summary>A imagem que entra no lugar de um caractere do texto.</summary>
-    public ReplacementSpan Emote(string id, int lado)
+    public ReplacementSpan Imagem(Emote emote, int lado)
     {
-        var e = new EmoteNoTexto(this, id, lado);
+        var e = new EmoteNoTexto(this, emote, lado);
         _emotes.Add(e);
         return e;
     }
@@ -137,11 +137,11 @@ sealed class TextoComEmotes : TextView, IComEmotes
     /// <summary>Entra no relógio ou sai dele, conforme o que há para mexer. Chamar depois de trocar o texto.</summary>
     public void Ligar()
     {
-        if (_mexendo && _animacoes && _aVista && _emotes.Any(e => Reacoes.Animados.ContainsKey(e.Id))) RelogioDeEmotes.Entrar(this);
+        if (_mexendo && _animacoes && _aVista && _emotes.Any(x => x.Qual.Animado)) RelogioDeEmotes.Entrar(this);
         else RelogioDeEmotes.Sair(this);
     }
 
-    int QuadroAgora(string id) => _mexendo && _animacoes ? RelogioDeEmotes.Quadro(id, SystemClock.UptimeMillis() - _desde, _porMs) : -1;
+    int QuadroAgora(Emote e) => _mexendo && _animacoes ? RelogioDeEmotes.Quadro(e, SystemClock.UptimeMillis() - _desde, _porMs) : -1;
 
     long? IComEmotes.Passo(long agora)
     {
@@ -150,11 +150,11 @@ sealed class TextoComEmotes : TextView, IComEmotes
         bool mudou = false;
         foreach (var e in _emotes)
         {
-            if (!Reacoes.Animados.ContainsKey(e.Id)) continue;
-            int quadro = ImagensDosEmotes.NaoVem(e.Id, e.Lado) ? -1 : RelogioDeEmotes.Quadro(e.Id, passados, _porMs);
+            if (!e.Qual.Animado) continue;
+            int quadro = ImagensDosEmotes.NaoVem(e.Qual, e.Lado) ? -1 : RelogioDeEmotes.Quadro(e.Qual, passados, _porMs);
             mudou |= quadro != e.Desenhado;
             if (quadro < 0) continue;
-            long ms = RelogioDeEmotes.AteMudar(e.Id, passados);
+            long ms = RelogioDeEmotes.AteMudar(e.Qual, passados);
             if (proximo == null || ms < proximo) proximo = ms;
         }
         // o último desenho (o parado) vale também fora da tela: rolar a lista não redesenha a linha
@@ -169,12 +169,12 @@ sealed class TextoComEmotes : TextView, IComEmotes
         Ligar();
     }
 
-    sealed class EmoteNoTexto(TextoComEmotes dono, string id, int lado) : ReplacementSpan
+    sealed class EmoteNoTexto(TextoComEmotes dono, Emote qual, int lado) : ReplacementSpan
     {
         static readonly Paint Pinta = new(PaintFlags.AntiAlias | PaintFlags.FilterBitmap);
         readonly int _folga = Tema.Dp(dono.Context!, 1);
 
-        public string Id => id;
+        public Emote Qual => qual;
         public int Lado => lado;
         /// <summary>O quadro que está no desenho; -1 = o parado.</summary>
         public int Desenhado { get; private set; } = -1;
@@ -201,14 +201,14 @@ sealed class TextoComEmotes : TextView, IComEmotes
         public override void Draw(Canvas canvas, Java.Lang.ICharSequence? text, int start, int end, float x, int top, int y, int bottom, Paint paint)
         {
             if (Cortado(text, start) is { } resto) { canvas.DrawText(resto, x, y, paint); return; }
-            int quadro = dono.QuadroAgora(id);
-            var imagem = quadro >= 0 ? ImagensDosEmotes.Quadro(dono.Resources!, id, lado, quadro) : null;
+            int quadro = dono.QuadroAgora(qual);
+            var imagem = quadro >= 0 ? ImagensDosEmotes.Quadro(dono.Resources!, qual, lado, quadro) : null;
             if (imagem == null) quadro = -1;
 #if DEBUG && STREEMU_DEV
             if (quadro >= 0 && quadro != Desenhado) dono.AoTrocarQuadro?.Invoke();
 #endif
             Desenhado = quadro;
-            imagem ??= ImagensDosEmotes.Parado(dono.Resources!, id, lado);
+            imagem ??= ImagensDosEmotes.Parado(dono.Resources!, qual, lado);
             if (imagem == null) return;
             float cima = y + (paint.Ascent() + paint.Descent()) / 2 - lado / 2f;
             using var onde = new RectF(x + _folga, cima, x + _folga + lado, cima + lado);
@@ -217,55 +217,103 @@ sealed class TextoComEmotes : TextView, IComEmotes
     }
 }
 
-/// <summary>Um emote sozinho num alvo de toque: a carinha do botão da Mumu (parada) e cada um da grade (os animados se mexem enquanto aparecem).</summary>
+/// <summary>
+/// Um emote sozinho num alvo de toque: a carinha do botão que abre o menu (parada) e cada um da grade. A grade diz quais se mexem (os à vista, até o teto); o resto se mexe sob o dedo ou o foco.
+/// Sem imagem, um quadrado suave do mesmo tamanho, e nada pula quando ela chega.
+/// </summary>
 sealed class BotaoDeEmote : View, IComEmotes
 {
     static readonly Paint Pinta = new(PaintFlags.AntiAlias | PaintFlags.FilterBitmap);
-    readonly string _id;
     readonly int _lado;
-    readonly bool _mexe;
+    readonly bool _animacoes;
+    readonly Paint _vazio = new(PaintFlags.AntiAlias);
     readonly Rect _visivel = new();
+    bool _anima, _aVista, _andando;
     long _desde;
     int _desenhado = -1;
 
-    public BotaoDeEmote(Context c, string id, int lado, bool mexe) : base(c)
+    public BotaoDeEmote(Context c, int lado) : base(c)
     {
-        (_id, _lado) = (id, lado);
-        _mexe = mexe && Reacoes.Animados.ContainsKey(id) && Tema.AnimacoesLigadas(c);
+        _lado = LadoDosQuadros = lado;
+        _animacoes = Tema.AnimacoesLigadas(c);
+        _vazio.Color = Color.Argb(28, 128, 118, 150);
         Clickable = Focusable = true;
     }
+
+    public Emote? Emote { get; private set; }
+
+    /// <summary>O lado (px) dos quadros da animação; menor que o do desenho quando há muitos à vista, e o desenho estica.</summary>
+    public int LadoDosQuadros { get; init; }
+
+    /// <summary>Se este se mexe enquanto aparece (a grade controla o teto).</summary>
+    public bool Anima
+    {
+        get => _anima;
+        set { if (_anima == value) return; _anima = value; Ligar(); }
+    }
+
+    /// <summary>Célula reaproveitada ou catálogo novo.</summary>
+    public void Definir(Emote? e)
+    {
+        if (e?.Id != Emote?.Id) _desenhado = -1;
+        Emote = e;
+        Ligar();
+        Invalidate();
+    }
+
+    /// <summary>Chegou uma imagem: redesenha e, se agora há quadros, volta a se mexer.</summary>
+    public void Refazer() { Ligar(); Invalidate(); }
 
     public View Vista => this;
     public override Java.Lang.ICharSequence? AccessibilityClassNameFormatted => new Java.Lang.String("android.widget.Button");
 
-    int QuadroAgora() => _mexe ? RelogioDeEmotes.Quadro(_id, SystemClock.UptimeMillis() - _desde, null) : -1;
+    bool Mexendo => _animacoes && _aVista && Emote is { Animado: true } && (_anima || Pressed || IsFocused);
+
+    void Ligar()
+    {
+        bool mexe = Mexendo;
+        if (mexe && !_andando) _desde = SystemClock.UptimeMillis();
+        _andando = mexe;
+        if (mexe) RelogioDeEmotes.Entrar(this);
+        else { RelogioDeEmotes.Sair(this); if (_desenhado >= 0) Invalidate(); }
+    }
+
+    protected override void DrawableStateChanged()
+    {
+        base.DrawableStateChanged();
+        Ligar();
+    }
+
+    int QuadroAgora() => _andando && Emote is { } e ? RelogioDeEmotes.Quadro(e, SystemClock.UptimeMillis() - _desde, null) : -1;
 
     protected override void OnDraw(Canvas canvas)
     {
         base.OnDraw(canvas);
+        if (Emote is not { } e) return;
         int quadro = QuadroAgora();
-        var imagem = quadro >= 0 ? ImagensDosEmotes.Quadro(Resources!, _id, _lado, quadro) : null;
+        var imagem = quadro >= 0 ? ImagensDosEmotes.Quadro(Resources!, e, LadoDosQuadros, quadro) : null;
         _desenhado = imagem == null ? -1 : quadro;
-        imagem ??= ImagensDosEmotes.Parado(Resources!, _id, _lado);
-        if (imagem == null) return;
+        imagem ??= ImagensDosEmotes.Parado(Resources!, e, _lado);
         float x = (Width - _lado) / 2f, y = (Height - _lado) / 2f;
         using var onde = new RectF(x, y, x + _lado, y + _lado);
-        canvas.DrawBitmap(imagem, null, onde, Pinta);
+        if (imagem != null) { canvas.DrawBitmap(imagem, null, onde, Pinta); return; }
+        float raio = _lado / 4f;
+        onde.Inset(_lado / 14f, _lado / 14f);
+        canvas.DrawRoundRect(onde, raio, raio, _vazio);
     }
 
     long? IComEmotes.Passo(long agora)
     {
-        if (ImagensDosEmotes.NaoVem(_id, _lado)) return null;
+        if (!_andando || Emote is not { } e || ImagensDosEmotes.NaoVem(e, LadoDosQuadros)) return null;
         long passados = agora - _desde;
-        if (RelogioDeEmotes.Quadro(_id, passados, null) != _desenhado && GetGlobalVisibleRect(_visivel)) Invalidate();
-        return RelogioDeEmotes.AteMudar(_id, passados);
+        if (RelogioDeEmotes.Quadro(e, passados, null) != _desenhado && GetGlobalVisibleRect(_visivel)) Invalidate();
+        return RelogioDeEmotes.AteMudar(e, passados);
     }
 
     public override void OnVisibilityAggregated(bool isVisible)
     {
         base.OnVisibilityAggregated(isVisible);
-        if (!_mexe) return;
-        if (isVisible) { _desde = SystemClock.UptimeMillis(); RelogioDeEmotes.Entrar(this); }
-        else RelogioDeEmotes.Sair(this);
+        _aVista = isVisible;
+        Ligar();
     }
 }

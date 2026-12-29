@@ -1,7 +1,7 @@
 namespace Streemu.Ui.ReacoesNaTela;
 
-/// <summary>Uma mensagem para mostrar. <paramref name="De"/> é o id da pessoa; <paramref name="Nome"/>, o que aparece para mim.</summary>
-public sealed record MensagemDeReacao(string De, string Nome, string Texto, bool Eu = false);
+/// <summary>Uma mensagem para mostrar. <paramref name="De"/> é o id da pessoa; <paramref name="Nome"/>, o que aparece para mim; <paramref name="Ids"/>, o campo <c>emotes</c> dela (nome e id dos de grupo).</summary>
+public sealed record MensagemDeReacao(string De, string Nome, string Texto, bool Eu = false, IReadOnlyDictionary<string, string>? Ids = null);
 
 /// <summary>
 /// As mensagens à vista sobre a tela ou o vídeo: quanto cada uma dura, quando entra e sai, e a repetida que vira ×N. Só conta de tempo (ms do chamador), sem janela, para os testes.
@@ -25,8 +25,10 @@ public sealed class PilhaDeReacoes
     }
 
     readonly List<Item> _itens = [];
+    readonly Func<Net.IResolvedorDeEmotes?>? _emotes;
 
-    public PilhaDeReacoes(int maximo) => Maximo = maximo;
+    /// <param name="emotes">Quem resolve os códigos (o emote de um grupo dura como emoji); nulo = só os embutidos.</param>
+    public PilhaDeReacoes(int maximo, Func<Net.IResolvedorDeEmotes?>? emotes = null) { Maximo = maximo; _emotes = emotes; }
 
     public IReadOnlyList<Item> Itens => _itens;
     int _maximo;
@@ -34,7 +36,8 @@ public sealed class PilhaDeReacoes
     public int Maximo { get => _maximo; set => _maximo = Math.Max(1, value); }
 
     /// <summary>Emoji se entende num relance; texto precisa de tempo de leitura.</summary>
-    public static int DuracaoMs(string texto) => Net.Reacoes.SoEmoji(texto) ? 4000 : Math.Min(10_000, 5000 + 45 * texto.Length);
+    public static int DuracaoMs(string texto, Net.IResolvedorDeEmotes? emotes = null, IReadOnlyDictionary<string, string>? ids = null) =>
+        Net.Reacoes.SoEmoji(texto, emotes, ids) ? 4000 : Math.Min(10_000, 5000 + 45 * texto.Length);
 
     /// <summary>Verdadeiro se entrou uma nova; falso se juntou com a igual que ainda está à vista.</summary>
     public bool Acrescentar(MensagemDeReacao m, long agora)
@@ -44,10 +47,10 @@ public sealed class PilhaDeReacoes
         {
             igual.Vezes = Math.Min(MaximoDeVezes, igual.Vezes + 1);
             igual.Ultima = agora;
-            igual.Sai = Math.Max(igual.Sai, agora + DuracaoMs(m.Texto));
+            igual.Sai = Math.Max(igual.Sai, agora + DuracaoMs(m.Texto, _emotes?.Invoke(), m.Ids));
             return false;
         }
-        _itens.Add(new Item(m, agora) { Sai = agora + DuracaoMs(m.Texto) });
+        _itens.Add(new Item(m, agora) { Sai = agora + DuracaoMs(m.Texto, _emotes?.Invoke(), m.Ids) });
         TirarExcesso(agora);
         return true;
     }

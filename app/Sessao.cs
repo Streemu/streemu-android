@@ -58,6 +58,7 @@ static partial class Sessao
         // os dados do aparelho uma vez por abertura (logcat e log.txt da telemetria); o perfil completo vai no perfil-<hash>.json
         Streemu.Util.Log.Info("APARELHO " + Aparelho.Resumo(c));
         if (Conta.TemConta) AbrirSala(_prefs.GetString("grupo", null));
+        ConferirEmotes();
     }
 
     /// <summary>
@@ -110,6 +111,7 @@ static partial class Sessao
         sala.Changed += AoMudarSala;
         sala.AtividadesMudaram += Avisar;
         sala.Message += AoReceber;
+        sala.EmotesMudaram += (g, _) => RelerEmotesDoGrupo(g);
         sala.Undeliverable += (para, msg) => NaoEntregue?.Invoke(para, msg);
         sala.Encerrada += _ => Avisar();
         Sala = sala;
@@ -190,12 +192,13 @@ static partial class Sessao
         GrupoId = null;
         if (_app != null) Avisos.ServicoDeAvisos.Parar(_app);
         await Conta.SairAsync();
+        ConferirEmotes();   // sem conta valem só os embutidos
         Insignias.FicharioDoApp.Limpar();   // o nível e o fichário são da conta que saiu
         Avisar();
     }
 
     /// <summary>Quem mudou algo que a tela mostra fora da sala (a lista de grupos da conta, depois de criar, entrar ou sair) avisa por aqui.</summary>
-    public static void Avisar() => Mudou?.Invoke();
+    public static void Avisar() { SincronizarEmotesDosGrupos(); Mudou?.Invoke(); }
 
     // ------------------------------------------------------------------ papel e tamanho dos grupos (aba Grupos)
 
@@ -258,6 +261,7 @@ static partial class Sessao
     static void AoMudarSala()
     {
         var sala = Sala;
+        AoLigarASala(sala);
         // a sala difunde o nome da minha conta: se a troca foi feita em outro aparelho (o PC, por exemplo), mostro esse
         if (sala?.Find(sala.MyId) is { } eu && eu.Nick.Trim() is { Length: > 0 } nick && !nick.Equals("amigo", StringComparison.OrdinalIgnoreCase)) Conta.AdotarNomeDaSala(nick);
         if (sala is { Connected: true } && !ReferenceEquals(sala, _salaContada)) { _salaContada = sala; TelemetriaEssencial.Anotar("feature_sala"); }   // uso da sala, uma vez por sala aberta

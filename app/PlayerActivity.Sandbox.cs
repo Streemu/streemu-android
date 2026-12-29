@@ -21,6 +21,7 @@ public partial class PlayerActivity
         ["a_vista"] = new JsonArray(m.Reacoes.TextosAVista.Select(t => (JsonNode)JsonValue.Create(t)!).ToArray()),
         ["peca_px"] = $"{m.Width}x{m.Height}", ["video"] = $"{m.Peca.VideoW}x{m.Peca.VideoH}", ["campo_aberto"] = p.CampoAberto, ["teclado_px"] = p._teclado,
         ["grade_aberta"] = p._campo.GradeAberta, ["emotes_a_vista"] = m.Reacoes.EmotesAVista, ["quadros_trocados"] = m.Reacoes.QuadrosTrocados,
+        ["busca_aberta"] = p._campo.SandboxNaBusca, ["fileira_do_campo"] = p._campo.SandboxFileira,
     }).ToArray()), []);
 
     internal static bool SandboxTocando(string conta) => NaTela(p => p._molduras.Any(m => m.Peca.Conta == conta && m.Peca.EstaTocando), false);
@@ -43,6 +44,13 @@ public partial class PlayerActivity
         p.AbrirCampo();
         if (p.CampoAberto) p._campo.AbrirGrade();
         return p._campo.GradeAberta;
+    }, false);
+
+    internal static bool SandboxBusca(string texto) => NaTela(p =>
+    {
+        p.AbrirCampo();
+        if (p.CampoAberto) p._campo.AbrirGrade();
+        return p._campo.SandboxBuscar(texto);
     }, false);
 }
 #endif

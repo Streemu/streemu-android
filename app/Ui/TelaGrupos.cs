@@ -2,6 +2,7 @@ using Android.Content;
 using Android.Graphics;
 using Android.Views;
 using Android.Widget;
+using Streemu.Emotes;
 using Streemu.Net;
 
 namespace Streemu.Proto.Ui;
@@ -60,16 +61,59 @@ static partial class Telas
     static View CartaoDeGrupo(Context c, GrupoDaConta g, Action<GrupoDaConta> convidar, Action<GrupoDaConta> sairDoGrupo)
     {
         bool aberto = g.Id == Sessao.GrupoId;
+        var emotes = LinhaDeEmotes(c, g);
         var k = Tema.Linha(c);
         k.SetPadding(Tema.Dp(c, 14), Tema.Dp(c, 14), Tema.Dp(c, 4), Tema.Dp(c, 14));
-        k.Background = Tema.Tocavel(c, Tema.Cartao, 16, aberto ? Tema.DestaqueSuave : Tema.Borda);   // o aberto só ganha a borda clara
+        // o aberto só ganha a borda clara; com a linha dos emotes, o fundo e a borda são do cartão inteiro
+        k.Background = Tema.Tocavel(c, emotes == null ? Tema.Cartao : Android.Graphics.Color.Transparent, 16, emotes == null ? aberto ? Tema.DestaqueSuave : Tema.Borda : null);
         k.Clickable = true;
         k.ContentDescription = aberto ? $"{g.Nome}, aberto agora" : $"Abrir o grupo {g.Nome}";
         k.Click += (_, _) => Sessao.AbrirSala(g.Id);
         k.AddView(IconeEmQuadro(c, Resource.Drawable.ic_grupo), Tema.Lp(Tema.Dp(c, 44), Tema.Dp(c, 44)));
         k.AddView(TextosDoGrupo(c, g, aberto), Tema.Lp(0, Tema.Ajusta, 1));
         k.AddView(BotaoDeOpcoes(c, g, convidar, sairDoGrupo), Tema.Lp(Tema.Dp(c, 48), Tema.Dp(c, 48)));
-        return ComMargemDeCima(c, k, 10);
+        if (emotes == null) return ComMargemDeCima(c, k, 10);
+        var cartao = Tema.Coluna(c);
+        cartao.Background = Tema.Forma(c, Tema.Cartao, 16, aberto ? Tema.DestaqueSuave : Tema.Borda);
+        cartao.AddView(k);
+        cartao.AddView(emotes);
+        return ComMargemDeCima(c, cartao, 10);
+    }
+
+    /// <summary>
+    /// Os emotes do grupo no cartão (spec 061, plano 3.3): até 4 miniaturas, "12 de 50" e "Ver emotes". Nada aparece sem o recurso, num servidor antigo ou antes da
+    /// primeira resposta. O ponto de novidade é só do dono.
+    /// </summary>
+    static View? LinhaDeEmotes(Context c, GrupoDaConta g)
+    {
+        if (TelaDosEmotes.Linha(Sessao.EmotesDoGrupo(g.Id)?.Lista) is not { } l) return null;
+        var linha = Tema.Linha(c);
+        linha.SetPadding(Tema.Dp(c, 14), 0, Tema.Dp(c, 10), Tema.Dp(c, 10));
+        bool vazio = l.Quantos == 0 && l.Miniaturas.Count == 0;
+        if (vazio)
+        {
+            var frase = Tema.Texto(c, l.PodeAdicionar ? "Criem os emotes de vocês" : "Ainda sem emotes", 13, Tema.TextoApagado);
+            linha.AddView(frase, Tema.Lp(0, Tema.Ajusta, 1));
+        }
+        else
+        {
+            foreach (var e in l.Miniaturas) linha.AddView(new MiniaturaDeEmote(c, e), Tema.Lp(Tema.Dp(c, 30), Tema.Dp(c, 30)));
+            var conta = Tema.Texto(c, $"{l.Quantos} de {l.Limite}", 13, Tema.TextoApagado);
+            conta.SetPadding(Tema.Dp(c, 8), 0, Tema.Dp(c, 8), 0);
+            linha.AddView(conta, Tema.Lp(0, Tema.Ajusta, 1));
+        }
+        bool adicionar = vazio && l.PodeAdicionar;
+        var ver = Tema.Botao(c, adicionar ? "Adicionar" : "Ver emotes", principal: false);
+        ver.TextSize = 14;
+        ver.SetMinHeight(Tema.Dp(c, 48));
+        ver.ContentDescription = (adicionar ? "Adicionar emote no grupo " : "Ver emotes do grupo ") + g.Nome + (l.Novos > 0 ? l.Novos == 1 ? ", 1 novo" : $", {l.Novos} novos" : "");
+        ver.Click += (_, _) => EmotesDoGrupoActivity.Abrir(c, g.Id, g.Nome, adicionar);
+        var caixa = new FrameLayout(c);
+        caixa.AddView(ver, new FrameLayout.LayoutParams(Tema.Ajusta, Tema.Ajusta) { TopMargin = Tema.Dp(c, 4), MarginEnd = Tema.Dp(c, 4) });
+        if (l.Novos > 0) caixa.AddView(new View(c) { Background = Tema.Forma(c, Tema.DestaqueSuave, 5) },
+            new FrameLayout.LayoutParams(Tema.Dp(c, 10), Tema.Dp(c, 10), GravityFlags.Top | GravityFlags.End));
+        linha.AddView(caixa);
+        return linha;
     }
 
     static View TextosDoGrupo(Context c, GrupoDaConta g, bool aberto)
@@ -221,5 +265,34 @@ static partial class Telas
         linha.AddView(t, Tema.Lp(0, Tema.Ajusta, 1));
         linha.AddView(Tema.Texto(c, quando, 13, Tema.TextoApagado));
         return linha;
+    }
+}
+
+/// <summary>Um emote pequeno e parado, que se redesenha quando a imagem chega.</summary>
+sealed class MiniaturaDeEmote : FrameLayout
+{
+    readonly BotaoDeEmote _emote;
+
+    public MiniaturaDeEmote(Context c, Emote e) : base(c)
+    {
+        int lado = Tema.Dp(c, 28);
+        _emote = new BotaoDeEmote(c, lado) { Clickable = false, Focusable = false, ImportantForAccessibility = ImportantForAccessibility.No };
+        _emote.Definir(e);
+        AddView(_emote, new LayoutParams(lado, lado, GravityFlags.Center));
+    }
+
+    void Refazer() => _emote.Refazer();
+
+    protected override void OnAttachedToWindow()
+    {
+        base.OnAttachedToWindow();
+        ImagensDosEmotes.Mudaram += Refazer;
+        Refazer();
+    }
+
+    protected override void OnDetachedFromWindow()
+    {
+        ImagensDosEmotes.Mudaram -= Refazer;
+        base.OnDetachedFromWindow();
     }
 }

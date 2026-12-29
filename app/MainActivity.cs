@@ -109,6 +109,9 @@ public partial class MainActivity : Android.App.Activity
         if (_raiz == null) return;
         _visivel = true;
         Sessao.Mudou += MarcarRedesenho;
+        Sessao.EmotesDosGruposMudaram += AoMudarEmotesDosGrupos;
+        Sessao.EmotesMudaram += AvisarEmotesDepois;   // também quando paro de assistir (o player na minitela fecha sem a tela voltar à frente)
+        ServicoTransmissao.Mudou += AvisarEmotesDepois;
         ServicoTransmissao.Mudou += MarcarRedesenho;
         Atualizacao.Mudou += RedesenharAtualizacao;
         // a miniatura de cada live: o PC manda a cada ~8 s enquanto alguém pede; pedir de novo a cada 20 s mantém o pedido vivo
@@ -123,6 +126,10 @@ public partial class MainActivity : Android.App.Activity
         Streemu.Proto.Avatares.RelogioDeAvatar.ParaTudo();   // avatar de GIF não anima com o app no fundo
         Sessao.CancelarFotos();   // o que ainda não baixou fica para quando a tela voltar
         Sessao.Mudou -= MarcarRedesenho;
+        Sessao.EmotesDosGruposMudaram -= AoMudarEmotesDosGrupos;
+        Sessao.EmotesMudaram -= AvisarEmotesDepois;
+        ServicoTransmissao.Mudou -= AvisarEmotesDepois;
+        FecharAvisoDeEmotes();
         ServicoTransmissao.Mudou -= MarcarRedesenho;
         _miniaturas?.Dispose(); _miniaturas = null;
         Atualizacao.Mudou -= RedesenharAtualizacao;
@@ -136,6 +143,8 @@ public partial class MainActivity : Android.App.Activity
         EnvioArquivos.EnvioDeArquivos.AoVoltarParaFrente(this);   // religa o serviço de arquivos se o Android o pausou (spec 030)
         Sessao.ReconectarSala();   // voltou do segundo plano: a conexão pode ter morrido sem aviso
         Sessao.TelaVisivel = true;
+        Sessao.ConferirEmotes();   // o primeiro depois do login e de hora em hora (spec 061)
+        Sessao.RelerEmotesDosGrupos();   // o que o grupo mudou enquanto o app estava no fundo
         if (AvisoDeReacoes.ConversaAberta) AvisoDeReacoes.Esconder(this);   // a conversa voltou à vista
         LigarAcompanhar();   // MainActivity.Acompanhar.cs (spec 038)
         Avisos.AvisosDeSegundoPlano.IniciarSeLigado(this);   // liga o serviço dos avisos (com o app na frente o Android deixa)
@@ -145,6 +154,7 @@ public partial class MainActivity : Android.App.Activity
         RevelarGuardadas();   // MainActivity.Fichario.cs: a revelação que chegou com o app em segundo plano
         // voltando do navegador: o campo do código já pronto para digitar
         if (_codigo != null) { _codigo.RequestFocus(); MostrarTeclado(_codigo); }
+        _raiz.PostDelayed(AvisarEmotesNovos, 1500);   // o que chegou com o app fora da frente, ou durante a live
     }
 
     protected override void OnPause()
@@ -332,6 +342,7 @@ public partial class MainActivity : Android.App.Activity
             _esperandoCodigo = false;
             EsconderTeclado();
             Sessao.AbrirSala(null);
+            Sessao.ConferirEmotes();   // o servidor dos emotes é o da conta: sem isto uma live aberta desta tela ficaria só com os embutidos
             Montar();
             Convites.ProcessarPendente(this);   // o convite que fez a pessoa entrar na conta
         });

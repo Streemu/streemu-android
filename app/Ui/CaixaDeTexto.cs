@@ -47,7 +47,7 @@ static class CaixaDeTexto
     }
 
     /// <summary>O campo na pele do app: fundo e borda do tema (a borda ganha a cor de destaque com o foco), texto, dica, cursor e seleção nas cores do tema.</summary>
-    static EditText Campo(Context c, string inicial, int maximo, string? dica, bool semSugestoes)
+    internal static EditText Campo(Context c, string inicial, int maximo, string? dica, bool semSugestoes)
     {
         var campo = new EditText(c) { Text = inicial };
         if (dica != null) campo.Hint = dica;

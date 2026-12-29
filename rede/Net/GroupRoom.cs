@@ -97,6 +97,10 @@ public sealed class GroupRoom : ISala
     /// <summary>Alguém marcou um problema numa live em que estou, ou o admin pediu: enviar a telemetria já (spec 009).</summary>
     public event Action? TelemetryNow;
     public event Action<string>? Encerrada;
+    /// <summary>Aviso <c>{t:"emotes"}</c> (spec 061, 6.5): os emotes do grupo mudaram (grupo, versão). Só a versão; quem quiser relê o catálogo.</summary>
+    public event Action<string, int>? EmotesMudaram;
+    /// <summary>O grupo desta sala, tirado do endereço (<c>/grupos/&lt;id&gt;/sala</c>).</summary>
+    public string GrupoId => _url.Segments is [.., var id, _] ? Uri.UnescapeDataString(id.TrimEnd('/')) : "";
 
     /// <summary>Pede para estes amigos enviarem a telemetria já (marquei um problema numa live com eles).</summary>
     public Task SendTelemetryNow(IEnumerable<string> ids) => SendAsync(new JsonObject { ["t"] = "telemetria-agora", ["ids"] = new JsonArray(ids.Select(i => (JsonNode)i!).ToArray()) });
@@ -421,6 +425,9 @@ public sealed class GroupRoom : ISala
                 }
                 _telemetriaAgoraEm = DateTime.UtcNow;
                 TelemetryNow?.Invoke();
+                break;
+            case "emotes":
+                if (JsonSeguro.Inteiro(m["versao"]) is { } versao) EmotesMudaram?.Invoke(GrupoId, (int)Math.Clamp(versao, 0, int.MaxValue));
                 break;
             case "erro":
                 if (m["motivo"]?.GetValue<string>() == "offline" && m["para"]?.GetValue<string>() is string to)

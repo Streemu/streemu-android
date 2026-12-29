@@ -18,8 +18,8 @@ public sealed class ReacoesDoEspectador
 
     /// <summary>O host passou a aceitar, ou deixou de aceitar.</summary>
     public event Action? Mudou;
-    /// <summary>(id de membro, nome, texto já limpo).</summary>
-    public event Action<string, string, string>? Chegou;
+    /// <summary>(id de membro, nome, texto já limpo, o campo <c>emotes</c> se veio).</summary>
+    public event Action<string, string, string, IReadOnlyDictionary<string, string>?>? Chegou;
 
     /// <summary>O host desta live aceita reações. Numa reconexão vale o que se sabia até ele responder: o botão não pisca.</summary>
     public bool Pode { get { lock (_trava) return _pode; } }
@@ -94,26 +94,29 @@ public sealed class ReacoesDoEspectador
         else if (tipo == Reacoes.ReacaoDe && Reacoes.LerReacaoDe(msg) is { } r)
         {
             lock (_trava) if (_tunel != tunel) return;
-            Chegou?.Invoke(r.De, r.Nome, r.Texto);
+            Chegou?.Invoke(r.De, r.Nome, r.Texto, Reacoes.LerEmotes(msg));
         }
     }
 
-    /// <summary>Manda para o host. Devolve o texto que foi (já limpo, para mostrar na hora: o host não devolve o meu) ou a frase da recusa.</summary>
-    public (string? Texto, string? Recusa) Enviar(string texto)
+    /// <summary>Manda para o host. Devolve o texto que foi (já limpo, para mostrar na hora: o host não devolve o meu) com os ids dos emotes de grupo dele, ou a frase da recusa.</summary>
+    /// <param name="emotes">Quem resolve os códigos nesta live; nulo = só os embutidos.</param>
+    public (string? Texto, string? Recusa, IReadOnlyDictionary<string, string>? Ids) Enviar(string texto, IResolvedorDeEmotes? emotes = null)
     {
         Tunnel tunel;
-        texto = Reacoes.Limpar(texto);
+        emotes ??= ConjuntoDeEmotes.Reserva;
+        texto = Reacoes.Limpar(texto, emotes: emotes);
         lock (_trava)
         {
-            if (!_pode) return (null, "Esta live não está aceitando reações agora.");
-            if (_tunel is not { State: TunnelState.Connected } t) return (null, "Reconectando à live. Tente de novo em instantes.");
-            if (texto.Length == 0) return (null, "Escreva algo antes de enviar.");
+            if (!_pode) return (null, "Esta live não está aceitando reações agora.", null);
+            if (_tunel is not { State: TunnelState.Connected } t) return (null, "Reconectando à live. Tente de novo em instantes.", null);
+            if (texto.Length == 0) return (null, "Escreva algo antes de enviar.", null);
             // queda de rede: o túnel só se dá por perdido em 8 s, e o que sai antes disso some depois de o campo ser limpo (a mesma regra do Windows)
-            if (t.SemOuvirHa(SilencioDaQuedaMs)) return (null, "A conexão caiu. Tente de novo.");
-            if (!_balde.Tirar(Environment.TickCount64)) return (null, "Espere um instante para mandar outra.");
+            if (t.SemOuvirHa(SilencioDaQuedaMs)) return (null, "A conexão caiu. Tente de novo.", null);
+            if (!_balde.Tirar(Environment.TickCount64)) return (null, "Espere um instante para mandar outra.", null);
             tunel = t;
         }
-        tunel.SendControl(Reacoes.MontarReacao(texto));
-        return (texto, null);
+        var ids = Reacoes.EmotesDoTexto(texto, emotes);   // só os de grupo; os globais valem pelo nome
+        tunel.SendControl(Reacoes.MontarReacao(texto, ids));
+        return (texto, null, ids);
     }
 }

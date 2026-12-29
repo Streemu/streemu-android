@@ -99,10 +99,16 @@ static partial class SandboxDev
             case "reagir": return Reagir(i.GetStringExtra("dono"), i.GetStringExtra("texto"));
             case "reagir_campo": return PlayerActivity.SandboxCampo(i.GetStringExtra("abrir") != "nao") ? Estado() : Falha("sem_campo", "A live da frente não aceita mensagens agora.");
             case "reagir_grade": return PlayerActivity.SandboxGrade(i.GetStringExtra("abrir") != "nao") ? Estado() : Falha("sem_campo", "A live da frente não aceita mensagens agora.");
+            case "reagir_busca": return PlayerActivity.SandboxBusca(i.GetStringExtra("texto") ?? "") ? Estado() : Falha("sem_busca", "Não há busca: a live da frente não aceita mensagens ou o menu tem poucos emotes.");
             case "reacoes_responder": return Anfitriao.Ativo is { } a ? Resposta(a.Responder(i.GetStringExtra("texto") ?? "")) : Falha("sem_live", "Este aparelho não está transmitindo.");
             case "reacoes_permitir": Anfitriao.Permitir(i.GetStringExtra("valor") != "nao"); return Ok();
             case "reacoes_silenciar" or "reacoes_ouvir": return Silenciar(i.GetStringExtra("pessoa"), acao == "reacoes_silenciar");
-            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: ping, entrar, sair, estado, capacidade, grupo, foto_definir, foto_remover, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair, live_assistir, live_sair, live_transmitir, live_parar, reagir, reagir_campo, reagir_grade, reacoes_responder, reacoes_permitir, reacoes_silenciar, reacoes_ouvir.");
+            case "emotes": return EmotesDosGrupos();
+            case "emotes_abrir": return EmotesAbrir(c, i.GetStringExtra("grupo") ?? Sessao.GrupoId ?? "", i.GetStringExtra("adicionar") == "sim", i.GetStringExtra("arquivo"));
+            case "emotes_enviar": return await EmoteEnviarAsync(c, i.GetStringExtra("grupo") ?? Sessao.GrupoId ?? "", i.GetStringExtra("arquivo"), i.GetStringExtra("nome") ?? "", i.GetStringExtra("preencher") == "sim");
+            case "emotes_renomear": return await EmoteMudarAsync(i.GetStringExtra("grupo") ?? Sessao.GrupoId ?? "", i.GetStringExtra("nome") ?? "", i.GetStringExtra("novo") ?? "");
+            case "emotes_remover": return await EmoteMudarAsync(i.GetStringExtra("grupo") ?? Sessao.GrupoId ?? "", i.GetStringExtra("nome") ?? "", null);
+            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: ping, entrar, sair, estado, capacidade, grupo, foto_definir, foto_remover, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair, live_assistir, live_sair, live_transmitir, live_parar, reagir, reagir_campo, reagir_grade, reagir_busca, reacoes_responder, reacoes_permitir, reacoes_silenciar, reacoes_ouvir, emotes, emotes_abrir, emotes_enviar, emotes_renomear, emotes_remover.");
             default: return Falha("acao_desconhecida", "Não existe a ação '" + acao + "'.");
         }
     }
@@ -169,6 +175,7 @@ static partial class SandboxDev
         }
         Sessao.NomeOferecido();   // o diálogo "Escolha seu nome" é interface: não pode atrapalhar o teste
         Sessao.AbrirSala(string.IsNullOrEmpty(grupo) ? null : grupo);
+        Sessao.ConferirEmotes();
         Sessao.Avisar();
         bool conectou = await EsperarSalaAsync(10_000);
         var r = Estado();
@@ -189,6 +196,7 @@ static partial class SandboxDev
         Sessao.SandboxLimparDaConta();
         Insignias.FicharioDoApp.SandboxTrocarArte();
         if (Sessao.Conta.TemConta) Sessao.AbrirSala(null);
+        Sessao.ConferirEmotes();
         Sessao.Avisar();
         var r = Ok();
         r["estava_ligado"] = saida != ArquivosDoSandbox.Saida.NaoEstavaLigado;

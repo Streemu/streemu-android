@@ -2,6 +2,7 @@ using Android.Content;
 using Android.Content.Res;
 using Android.Graphics;
 using Android.Graphics.Drawables;
+using Android.Runtime;
 using Android.Text;
 using Android.Views;
 using Android.Views.Accessibility;
@@ -12,15 +13,15 @@ using Streemu.Net;
 namespace Streemu.Proto.Ui;
 
 /// <summary>
-/// Onde se escreve para a live (spec 041): a carinha da Mumu, até seis emojis de um toque (os que cabem), o campo e o enviar. O mesmo no player e na conversa de quem transmite; as cores são as da tela (<see cref="Paleta.De"/>).
+/// Onde se escreve para a live (spec 041): a carinha dos emotes (a smug da Mumu), até seis emojis de um toque (os que cabem), o campo e o enviar. O mesmo no player e na conversa de quem transmite; as cores são as da tela (<see cref="Paleta.De"/>).
 /// Os emojis mandam sem abrir o teclado; o teclado só abre quando a pessoa toca no campo. Com largura de sobra (deitado, tablet) vira uma linha só, porque ali a altura é o que falta.
-/// A carinha abre a grade dos emotes dentro do próprio campo, no lugar do teclado; quem usa esta peça liga o Voltar a <see cref="FecharGrade"/>.
+/// A carinha abre o menu dos emotes (spec 061: os globais e os dos grupos) dentro do próprio campo, no lugar do teclado; quem usa esta peça liga o Voltar a <see cref="Voltar"/>.
 /// Uso: <c>var campo = new CampoDeReagir(this, texto =&gt; peca.Reagir(texto));</c>
 /// </summary>
 sealed class CampoDeReagir : LinearLayout
 {
     static readonly string[] Emojis = ["👍", "😂", "😮", "❤️", "🔥", "👏"];
-    const int Alvo = 48, LarguraDeUmaLinha = 600;
+    const int Alvo = 48, LarguraDeUmaLinha = 600, AbrirTecladoMs = 700, OlharTecladoMs = 250;
 
     readonly Func<string, string?> _enviar;
     readonly LinearLayout _fila, _escrita, _linhas;
@@ -29,9 +30,16 @@ sealed class CampoDeReagir : LinearLayout
     readonly List<View> _emojis = [];
     readonly ImageView? _olho;
     readonly BotaoDeEmote _mumu;
-    GradeDeEmotes? _grade;   // só nasce quando abrem: são 21 imagens
+    GradeDeEmotes? _grade;   // só nasce quando abrem: são dezenas de imagens
+    const string DicaPadrao = "Mande uma mensagem";
+    string _dica = DicaPadrao;
+
+    readonly Java.Lang.Runnable _vigiaDoTeclado;
+    bool _buscando;
 
     public event Action<bool>? GradeMudou;
+    /// <summary>Verdadeiro enquanto a fileira do campo está escondida porque a busca e o teclado não deixam altura (celular deitado).</summary>
+    public event Action<bool>? SemAltura;
     public bool GradeAberta => _grade?.Visibility == ViewStates.Visible;
 
     /// <param name="enviar">Nulo = foi; senão a frase da recusa, e o texto continua no campo.</param>
@@ -39,6 +47,7 @@ sealed class CampoDeReagir : LinearLayout
     public CampoDeReagir(Context c, Func<string, string?> enviar, Action<bool>? mostrarMensagens = null) : base(c)
     {
         _enviar = enviar;
+        _vigiaDoTeclado = new Java.Lang.Runnable(VigiarTeclado);
         var p = Paleta.De(c);
         Orientation = Android.Widget.Orientation.Vertical;
         _recusa = Tema.Texto(c, "", 13, p.Aviso);
@@ -50,7 +59,7 @@ sealed class CampoDeReagir : LinearLayout
         AddView(_linhas, new LayoutParams(Tema.Cheio, Tema.Ajusta));
 
         _fila = Tema.Linha(c);
-        _mumu = new BotaoDeEmote(c, "smug", Tema.Dp(c, 32), mexe: false);
+        _mumu = new BotaoDeEmote(c, Tema.Dp(c, 32));
         _mumu.Click += (_, _) => { if (!FecharGrade()) AbrirGrade(); };
         MarcarMumu(false);
         _fila.AddView(_mumu, Tema.Lp(0, Tema.Dp(c, Alvo), 1));
@@ -79,7 +88,7 @@ sealed class CampoDeReagir : LinearLayout
         }
 
         _escrita = Tema.Linha(c);
-        _campo = new EditText(c) { Hint = "Mande uma mensagem" };
+        _campo = new EditText(c) { Hint = DicaPadrao };
         _campo.SetFilters([new InputFilterLengthFilter(Reacoes.MaximoDeTexto)]);
         _campo.InputType = InputTypes.ClassText | InputTypes.TextFlagCapSentences | InputTypes.TextFlagAutoCorrect;
         // deitado, o teclado do Android abre um editor em tela cheia e esconderia a live
@@ -100,6 +109,7 @@ sealed class CampoDeReagir : LinearLayout
         // tocar no campo troca a grade pelo teclado (o primeiro toque só dá o foco, os seguintes são cliques)
         _campo.FocusChange += (_, e) => { if (e.HasFocus) FecharGrade(); };
         _campo.Click += (_, _) => FecharGrade();
+        _campo.LayoutChange += (_, e) => { if (e.Right - e.Left != e.OldRight - e.OldLeft) _campo.Post(AjustarDica); };
         _escrita.AddView(_campo, Tema.Lp(0, Tema.Ajusta, 1));
         var enviarBt = Botao(c, Resource.Drawable.ic_aviao, Color.White, p.Destaque);
         enviarBt.ContentDescription = "Enviar";
@@ -130,7 +140,18 @@ sealed class CampoDeReagir : LinearLayout
     }
 
     /// <summary>O texto do campo vazio, para dizer a quem vai a mensagem quando há mais de uma live.</summary>
-    public string Dica { set => _campo.Hint = value; }
+    public string Dica { set { _dica = value; _campo.Hint = value; AjustarDica(); } }
+
+    // deitado o campo divide a linha com os emojis: a dica inteira sairia cortada no meio de uma palavra
+    void AjustarDica()
+    {
+        int cabe = _campo.Width - _campo.PaddingLeft - _campo.PaddingRight;
+        if (cabe <= 0) return;
+        string dica = _campo.Paint!.MeasureText(_dica) <= cabe ? _dica
+            : _dica == DicaPadrao ? "Mensagem"
+            : TextUtils.Ellipsize(_dica, _campo.Paint, cabe, TextUtils.TruncateAt.End)!;
+        if (_campo.Hint != dica) _campo.Hint = dica;
+    }
 
     void MandarDoCampo()
     {
@@ -171,17 +192,29 @@ sealed class CampoDeReagir : LinearLayout
     {
         if (GradeAberta) return;
         EsconderTeclado();   // antes de a grade aparecer: se o foco voltar ao campo, ela ainda não é fechada por isso
-        if (_grade == null) AddView(_grade = new GradeDeEmotes(Context!, Escolher), new LayoutParams(Tema.Cheio, Tema.Ajusta));
+        if (_grade == null)
+        {
+            AddView(_grade = new GradeDeEmotes(Context!, Escolher, () => _linhas.Visibility == ViewStates.Gone ? 0 : _linhas.MeasuredHeight), new LayoutParams(Tema.Cheio, Tema.Ajusta));
+            _grade.Buscando += AbrirEspaco;
+        }
         _grade.Visibility = ViewStates.Visible;
+        _grade.Abrir();
         MarcarMumu(true);
         GradeMudou?.Invoke(true);
     }
 
-    /// <returns>Se havia grade aberta: é o que o Voltar consome antes de fechar o campo.</returns>
+    /// <summary>O Voltar do sistema: fecha a busca dos emotes e, sem ela, a grade. Falso se não havia o que fechar aqui.</summary>
+    public bool Voltar() => GradeAberta && _grade!.FecharBusca() || FecharGrade();
+
+    /// <returns>Se havia grade aberta.</returns>
     public bool FecharGrade()
     {
         if (!GradeAberta) return false;
-        _grade!.Visibility = ViewStates.Gone;
+        bool buscava = _grade!.NaBusca;
+        _grade.Visibility = ViewStates.Gone;
+        // o teclado era da busca (tocar no campo de mensagem passa o foco antes de chegar aqui, e aí ele fica)
+        if (buscava) ((InputMethodManager?)Context!.GetSystemService(Context.InputMethodService))?.HideSoftInputFromWindow(WindowToken, HideSoftInputFlags.None);
+        AbrirEspaco(false);
         MarcarMumu(false);
         GradeMudou?.Invoke(false);
         return true;
@@ -190,13 +223,84 @@ sealed class CampoDeReagir : LinearLayout
     protected override void OnVisibilityChanged(View changedView, ViewStates visibility)
     {
         base.OnVisibilityChanged(changedView, visibility);
-        if (visibility == ViewStates.Visible && IsAttachedToWindow && IsShown) _ = ImagensDosEmotes.AquecerAsync(Resources!, Tema.Dp(Context!, GradeDeEmotes.LadoDoEmote));
+        if (visibility == ViewStates.Visible && IsAttachedToWindow && IsShown) _ = ImagensDosEmotes.AquecerAsync(Resources!, [.. Sessao.Emotes.Menu], Tema.Dp(Context!, GradeDeEmotes.LadoDoEmote));
+    }
+
+    // em tela baixa, a busca com o teclado aberto não deixa lugar para a fileira do campo
+    void AbrirEspaco(bool buscando)
+    {
+        _buscando = buscando;
+        RemoveCallbacks(_vigiaDoTeclado);
+        var tela = Context!.Resources!.Configuration!;
+        bool tecladoNaTela = tela.Keyboard == Android.Content.Res.KeyboardType.Nokeys || tela.HardKeyboardHidden == HardKeyboardHidden.Yes;
+        bool baixa = buscando && tela.ScreenHeightDp < 500;
+        MostrarFileira(!(baixa && tecladoNaTela));
+        // o Voltar fecha o teclado e o foco fica na busca: só o teclado à vista diz se a fileira continua escondida.
+        // Com teclado físico o da tela também pode aparecer, então em tela baixa a vigia roda sempre
+        if (baixa) PostDelayed(_vigiaDoTeclado, AbrirTecladoMs);
+    }
+
+    void VigiarTeclado()
+    {
+        if (!_buscando || !GradeAberta) return;
+        MostrarFileira(!TecladoAberto());
+        PostDelayed(_vigiaDoTeclado, OlharTecladoMs);
+    }
+
+    void MostrarFileira(bool mostrar)
+    {
+        var ver = mostrar ? ViewStates.Visible : ViewStates.Gone;
+        if (_linhas.Visibility == ver) return;
+        _linhas.Visibility = ver;
+        if (_grade != null) _grade.Baixa = !mostrar;
+        SemAltura?.Invoke(!mostrar);
+    }
+
+    bool TecladoAberto()
+    {
+        // pela posição do teclado na tela, e não pelas margens nem por IsVisible: na folha a janela já fica acima dele e a margem vem zerada,
+        // e com teclado físico só a barrinha dele já conta como teclado visível, com lugar de sobra para a fileira
+        using var visivel = new Rect();
+        GetWindowVisibleDisplayFrame(visivel);
+        int fundo = OperatingSystem.IsAndroidVersionAtLeast(30)
+            ? Context!.GetSystemService(Context.WindowService)!.JavaCast<IWindowManager>()!.CurrentWindowMetrics.Bounds.Bottom
+            : Math.Max(RootView!.Height, Resources!.DisplayMetrics!.HeightPixels);
+        return fundo - visivel.Bottom > Tema.Dp(Context!, 100);
     }
 
     void MarcarMumu(bool aberta)
     {
         _mumu.Background = Tema.Tocavel(Context!, aberta ? Paleta.De(Context!).Campo : Color.Transparent, 24);
-        _mumu.ContentDescription = aberta ? "Fechar os emotes da Mumu" : "Abrir os emotes da Mumu";
+        string quais = Sessao.Emotes.MenuDosGrupos.Count > 0 ? "os emotes" : "os emotes da Mumu";
+        _mumu.ContentDescription = (aberta ? "Fechar " : "Abrir ") + quais;
+    }
+
+    // a smug, enquanto estiver no menu; senão o primeiro que já tem imagem
+    static Emote? CaraDoBotao()
+    {
+        var menu = Sessao.Emotes.Menu;
+        return menu.FirstOrDefault(e => e.Nome == "smug") ?? menu.FirstOrDefault(e => Sessao.ServicoDosEmotes.Pronto(e, ParteDoEmote.P)) ?? menu.FirstOrDefault();
+    }
+
+    void AoMudarEmotes()
+    {
+        _mumu.Definir(CaraDoBotao());
+        _mumu.Refazer();
+        MarcarMumu(GradeAberta);
+        if (GradeAberta) _grade!.Atualizar();
+    }
+
+    protected override void OnAttachedToWindow()
+    {
+        base.OnAttachedToWindow();
+        ImagensDosEmotes.Mudaram += AoMudarEmotes;
+        AoMudarEmotes();
+    }
+
+    protected override void OnDetachedFromWindow()
+    {
+        ImagensDosEmotes.Mudaram -= AoMudarEmotes;
+        base.OnDetachedFromWindow();
     }
 
     // com o campo vazio manda na hora, como os emojis; com texto, o código entra onde está o cursor. A recusa fica à vista com a grade fechada
@@ -219,10 +323,18 @@ sealed class CampoDeReagir : LinearLayout
         _campo.SetSelection(de + novo.Length);
     }
 
+#if DEBUG && STREEMU_DEV
+    public bool SandboxBuscar(string texto) => GradeAberta && _grade!.SandboxBuscar(texto);
+    public bool SandboxNaBusca => GradeAberta && _grade!.SandboxBuscaAberta;
+    public bool SandboxFileira => _linhas.Visibility == ViewStates.Visible;
+#endif
+
     protected override void OnConfigurationChanged(Configuration? newConfig)
     {
         base.OnConfigurationChanged(newConfig);
         Arranjar();
+        // girar com a busca aberta (o player não é recriado) muda a altura: a conta da fileira e a vigia recomeçam, sem mexer no teclado
+        if (_buscando) AbrirEspaco(true);
     }
 
     protected override void OnSizeChanged(int w, int h, int oldw, int oldh)

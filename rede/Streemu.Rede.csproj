@@ -16,4 +16,10 @@
     <WarningsAsErrors>CA1416</WarningsAsErrors>
   </PropertyGroup>
 
+  <!-- o teste do catálogo de emotes (cópia do Windows) espera a fila de downloads do ServicoDeEmotes, que é interna -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reacoes.Testes" />
+    <InternalsVisibleTo Include="Streemu.Proto" />
+  </ItemGroup>
+
 </Project>

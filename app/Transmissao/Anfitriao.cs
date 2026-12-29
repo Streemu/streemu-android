@@ -96,6 +96,7 @@ sealed partial class Anfitriao : IDisposable
         _rodando = true;
         Ativo = this;
         Telemetria.Ativo = true;
+        Sessao.EntrarEmLive();
         _captura.Video += AoVideo;
         _captura.Audio += AoAudio;
         _mux.Saida += AoBloco;

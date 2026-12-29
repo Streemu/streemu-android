@@ -23,7 +23,7 @@ public sealed partial class ContaLeve
         {
             HttpStatusCode st; JsonObject? j;
             try { (st, j) = await Chamar(servidor, "/conta/renovar", ComPc(new JsonObject { ["dispositivo"] = dispositivo, ["segredo"] = segredo, ["apelido"] = "" })); }
-            catch (Exception e) { return (false, $"sem resposta do servidor de teste ({servidor}): {e.GetType().Name}. Ele está no ar e o adb reverse da porta está feito?"); }   // o Android lança WebException, que o Chamar não pega
+            catch (Exception e) { return (false, $"sem resposta do servidor de teste ({servidor}): {e.GetType().Name}. Ele está no ar e o adb reverse da porta está feito?"); }
             if (st == 0) return (false, $"sem resposta do servidor de teste ({servidor}): ele está no ar e o adb reverse da porta está feito?");
             if (st != HttpStatusCode.OK || j?["acesso"] == null) return (false, $"o servidor de teste recusou a sessão ({(int)st} {Texto(j)})");
             ZerarNaMemoria();   // sem Apagar(): ele apagaria o arquivo, e o conta.json só muda no Guardar (a reserva da conta anterior já está em disco)

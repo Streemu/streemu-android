@@ -18,7 +18,8 @@ public sealed partial class ContaLeve
 {
     readonly string _arquivo, _apelido;
     readonly Func<byte[], byte[]> _cifrar, _abrir;
-    readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    HttpClient? _httpCriado;
+    HttpClient _http => _httpCriado ??= new HttpClient(CriarHandlerDaConta?.Invoke() ?? new HttpClientHandler()) { Timeout = TimeSpan.FromSeconds(15) };
     readonly SemaphoreSlim _renovando = new(1, 1);
     readonly object _gate = new();
     string? _pedido, _verificador, _segredoNovo, _servidorNovo;
@@ -38,6 +39,9 @@ public sealed partial class ContaLeve
     public event Action? NomeMudou;
 
     readonly Func<string?>? _apelidoSalvo;
+
+    /// <summary>O handler dos pedidos da conta (entrar, renovar, grupos); só os testes põem, para imitar as falhas do Android. Nulo = o do sistema.</summary>
+    public Func<HttpMessageHandler>? CriarHandlerDaConta { get; set; }
 
     /// <summary>Quem dá o <c>pc</c> deste aparelho (spec 029, 8.2: hash do ANDROID_ID, 16 hex minúsculos; o app define). Vai no iniciar e no renovar, como no Windows; fora do formato ou sem delegado, não vai. Nunca manda <c>hw</c>.</summary>
     public Func<string?>? IdPc { get; set; }
@@ -210,7 +214,8 @@ public sealed partial class ContaLeve
             try { j = JsonNode.Parse(texto) as JsonObject; } catch { }
             return (r.StatusCode, j);
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return (0, new JsonObject { ["erro"] = "sem resposta do servidor" }); }
+        // no Android o handler do sistema solta WebException (leitura que passa do prazo, conexão abortada): sem isto ela sobe até o clique e derruba o app
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or WebException or IOException) { return (0, new JsonObject { ["erro"] = "sem resposta do servidor" }); }
     }
 
     static string? Texto(JsonObject? j) => j?["texto"]?.GetValue<string>() ?? j?["erro"]?.GetValue<string>();

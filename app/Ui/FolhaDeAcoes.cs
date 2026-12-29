@@ -19,11 +19,12 @@ static class FolhaDeAcoes
 {
     const int LarguraMaximaDp = 560, RaioDp = 24;
 
-    public static void Mostrar(Activity tela, string titulo, IReadOnlyList<AcaoDaFolha> acoes)
+    /// <param name="detalhe">Uma linha só de leitura debaixo do título (ex.: "Adicionado por Fulano").</param>
+    public static void Mostrar(Activity tela, string titulo, IReadOnlyList<AcaoDaFolha> acoes, string? detalhe = null)
     {
         var dialogo = new Dialog(tela);
         dialogo.RequestWindowFeature((int)WindowFeatures.NoTitle);
-        dialogo.SetContentView(Montar(tela, titulo, acoes, dialogo.Dismiss));
+        dialogo.SetContentView(Montar(tela, titulo, detalhe, acoes, dialogo.Dismiss));
         dialogo.SetCanceledOnTouchOutside(true);
         var janela = dialogo.Window!;
         janela.SetBackgroundDrawable(new ColorDrawable(Color.Transparent));
@@ -32,7 +33,7 @@ static class FolhaDeAcoes
         dialogo.Show();
     }
 
-    static View Montar(Activity tela, string titulo, IReadOnlyList<AcaoDaFolha> acoes, Action fechar)
+    static View Montar(Activity tela, string titulo, string? detalhe, IReadOnlyList<AcaoDaFolha> acoes, Action fechar)
     {
         var folha = Tema.Coluna(tela);
         folha.Background = FundoDaFolha(tela);
@@ -42,6 +43,12 @@ static class FolhaDeAcoes
         var cabecalho = Tema.Texto(tela, titulo, 15, Tema.TextoApagado, negrito: true);
         cabecalho.SetPadding(Tema.Dp(tela, 20), Tema.Dp(tela, 14), Tema.Dp(tela, 20), Tema.Dp(tela, 6));
         folha.AddView(cabecalho);
+        if (detalhe != null)
+        {
+            var linha = Tema.Texto(tela, detalhe, 13, Tema.TextoApagado);
+            linha.SetPadding(Tema.Dp(tela, 20), 0, Tema.Dp(tela, 20), Tema.Dp(tela, 6));
+            folha.AddView(linha);
+        }
         var lista = Tema.Coluna(tela);
         foreach (var acao in acoes) lista.AddView(Linha(tela, acao, fechar));
         var rolagem = new RolagemLimitada(tela, (int)(tela.Resources!.DisplayMetrics!.HeightPixels * 0.6));   // muitos itens (grupos) rolam em vez de cobrir a tela

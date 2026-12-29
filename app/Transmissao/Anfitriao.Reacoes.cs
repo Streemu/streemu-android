@@ -33,7 +33,7 @@ sealed partial class Anfitriao
         {
             if (porta.Deixar(msg, Environment.TickCount64) is not { } tipo || !_rodando) return;
             if (tipo == Reacoes.Ola) AoChegarOla(e);
-            else if (tipo == Reacoes.Reacao && PreferenciasDeReacoes.Permitidas) AoReagirem(e, Reacoes.LerReacao(msg));
+            else if (tipo == Reacoes.Reacao && PreferenciasDeReacoes.Permitidas) AoReagirem(e, Reacoes.LerReacao(msg), Reacoes.LerEmotes(msg));
         };
     }
 
@@ -48,7 +48,8 @@ sealed partial class Anfitriao
         ReacoesMudaram?.Invoke();
     }
 
-    void AoReagirem(Espectador e, string texto)
+    // o host repassa os ids mesmo sem conhecer os emotes: quem assiste pode ter o grupo que ele não tem
+    void AoReagirem(Espectador e, string texto, IReadOnlyDictionary<string, string>? ids)
     {
         IReadOnlyList<string> destinos;
         lock (_travaReacoes)
@@ -56,34 +57,38 @@ sealed partial class Anfitriao
             if (!_reacoes.Aceitar(e.Link.PeerId, texto, Environment.TickCount64)) return;
             destinos = _reacoes.Destinos(e.Link.SessionId);
             string nome = Reacoes.LimparNome(e.Apelido);
-            _conversa.Acrescentar(new(e.Link.PeerId, nome.Length > 0 ? nome : "?", texto), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            Sessao.ServicoDosEmotes.QuererDoTexto(texto, ids);   // a conversa pode estar fechada: a imagem já vem
+            _conversa.Acrescentar(new(e.Link.PeerId, nome.Length > 0 ? nome : "?", texto, Ids: ids), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         }
-        Repassar(e.Link.PeerId, e.Apelido, texto, destinos);
+        Repassar(e.Link.PeerId, e.Apelido, texto, ids, destinos);
         ReacaoRecebida?.Invoke();
         ReacoesMudaram?.Invoke();
     }
 
-    void Repassar(string de, string nome, string texto, IReadOnlyList<string> destinos)
+    void Repassar(string de, string nome, string texto, IReadOnlyDictionary<string, string>? ids, IReadOnlyList<string> destinos)
     {
         nome = Reacoes.LimparNome(nome);
         foreach (var e in _lista)
-            if (destinos.Contains(e.Link.SessionId) && e.Link.Connected) e.Link.Tunnel.SendControl(Reacoes.MontarReacaoDe(de, nome, texto));
+            if (destinos.Contains(e.Link.SessionId) && e.Link.Connected) e.Link.Tunnel.SendControl(Reacoes.MontarReacaoDe(de, nome, texto, ids));
     }
 
     /// <summary>Quem transmite escreve para todos. Nulo = foi; senão a frase da recusa.</summary>
     public string? Responder(string texto)
     {
-        texto = Reacoes.Limpar(texto);
+        var emotes = Sessao.Emotes;
+        texto = Reacoes.Limpar(texto, emotes: emotes);
         if (!_rodando || !PreferenciasDeReacoes.Permitidas || Sessao.Conta.ContaId is not { } eu) return "As mensagens estão desligadas nesta live.";
         if (texto.Length == 0) return "Escreva algo antes de enviar.";
         IReadOnlyList<string> destinos;
+        var ids = Reacoes.EmotesDoTexto(texto, emotes);
+        Sessao.ServicoDosEmotes.QuererDoTexto(texto, ids);
         lock (_travaReacoes)
         {
             if (!_baldeMeu.Tirar(Environment.TickCount64)) return "Espere um instante para mandar outra.";
             destinos = _reacoes.Destinos(null);
-            _conversa.Acrescentar(new(eu, "Você", texto, Eu: true), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            _conversa.Acrescentar(new(eu, "Você", texto, Eu: true, Ids: ids), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         }
-        Repassar(eu, Sessao.Apelido, texto, destinos);
+        Repassar(eu, Sessao.Apelido, texto, ids, destinos);
         ReacoesMudaram?.Invoke();
         return null;
     }

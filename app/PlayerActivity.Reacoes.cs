@@ -160,7 +160,7 @@ public partial class PlayerActivity
         int margemDoVideo = comTeclado ? embaixo + _faixaDoCampo.Height : 0;
         if (_area.LayoutParameters is FrameLayout.LayoutParams lpA && lpA.BottomMargin != margemDoVideo) { lpA.BottomMargin = margemDoVideo; _area.LayoutParameters = lpA; }
         if (_btReagir.LayoutParameters is FrameLayout.LayoutParams lpB && lpB.RightMargin != _bordas.Dir + Tema.Dp(this, 12)) { lpB.RightMargin = _bordas.Dir + Tema.Dp(this, 12); _btReagir.LayoutParameters = lpB; }
-        LevantarMensagens(comTeclado ? 0 : aberto ? _faixaDoCampo.Height : _controlesVisiveis ? AlturaDosBotoes() : _barrasEmbaixo);
+        LevantarMensagens(comTeclado ? 0 : aberto ? _faixaDoCampo.Height : _controlesVisiveis ? AlturaDosBotoes() : _barrasEmbaixo, comCampo: aberto);
     }
 
     /// <summary>Quanto os botões de baixo tapam das mensagens: nada quando sobra largura para os dois.</summary>
@@ -170,8 +170,11 @@ public partial class PlayerActivity
         return _raiz.Width - _botoes.Width >= Tema.Dp(this, 400) ? _barrasEmbaixo : alto;
     }
 
-    /// <summary>Sobe as mensagens de cada peça que encosta no que está embaixo da tela, e as da principal acima da fileira de miniaturas.</summary>
-    void LevantarMensagens(int tapado)
+    /// <summary>
+    /// Sobe as mensagens de cada peça que encosta no que está embaixo da tela, e as da principal acima da fileira de miniaturas. Com o campo aberto sobem o que for preciso
+    /// (nada fica cortado atrás do menu; o que não couber sai, a mais antiga primeiro); só com os botões, até a metade do vídeo.
+    /// </summary>
+    void LevantarMensagens(int tapado, bool comCampo)
     {
         int topoDasMinis = _molduras.Where(m => m.Sobreposta && m.Visibility == ViewStates.Visible).Select(m => (m.LayoutParameters as FrameLayout.LayoutParams)?.TopMargin ?? _area.Height).DefaultIfEmpty(_area.Height).Min();
         foreach (var m in _molduras)
@@ -179,15 +182,15 @@ public partial class PlayerActivity
             if (m.LayoutParameters is not FrameLayout.LayoutParams p) continue;
             int altura = p.Height > 0 ? p.Height : _area.Height, fim = p.TopMargin + altura;
             int subir = Math.Max(0, Math.Max(tapado, m.Sobreposta ? 0 : _area.Height - topoDasMinis) - (_area.Height - fim));
-            m.LevantarReacoes(Math.Min(subir, altura / 2), p.LeftMargin < _bordas.Esq ? _bordas.Esq - p.LeftMargin : 0);
+            m.LevantarReacoes(Math.Min(subir, comCampo ? altura : altura / 2), p.LeftMargin < _bordas.Esq ? _bordas.Esq - p.LeftMargin : 0);
         }
     }
 
-    // ================================================================================================ o voltar fecha a grade dos emotes e depois o campo
+    // ================================================================================================ o voltar fecha a busca dos emotes, a grade e depois o campo
 
     void VoltarNoCampo()
     {
-        if (!_campo.FecharGrade()) FecharCampo();
+        if (!_campo.Voltar()) FecharCampo();
     }
 
     void RegistrarVoltarDoCampo()

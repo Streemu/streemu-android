@@ -16,7 +16,7 @@ namespace Streemu.Proto.Ui;
 /// </summary>
 sealed class CamadaDeReacoes : LinearLayout
 {
-    readonly PilhaDeReacoes _pilha = new(5);
+    readonly PilhaDeReacoes _pilha = new(5, () => Sessao.Emotes);
     readonly List<(PilhaDeReacoes.Item Item, CartaoDeReacao Cartao)> _cartoes = [];
     readonly Java.Lang.Runnable _passo;
     readonly bool _animado;
@@ -70,6 +70,15 @@ sealed class CamadaDeReacoes : LinearLayout
         Visibility = ViewStates.Gone;
     }
 
+    // chegou a imagem que faltava (ou o catálogo mudou): o que está à vista troca o código pela imagem
+    void AoMudarEmotes() { foreach (var (_, cartao) in _cartoes) cartao.Reescrever(); }
+
+    protected override void OnAttachedToWindow()
+    {
+        base.OnAttachedToWindow();
+        ImagensDosEmotes.Mudaram += AoMudarEmotes;
+    }
+
     static long Agora() => Android.OS.SystemClock.UptimeMillis();   // o mesmo relógio do PostDelayed
 
     void Passo()
@@ -110,8 +119,17 @@ sealed class CamadaDeReacoes : LinearLayout
         _pilha.Maximo = dp < 150 ? 1 : dp < 260 ? 2 : dp < 420 ? 3 : 5;
     }
 
+    // com o campo e o menu abertos sobra pouca altura: a que ficaria cortada em cima sai de vista, a mais antiga primeiro
+    protected override void OnLayout(bool changed, int l, int t, int r, int b)
+    {
+        base.OnLayout(changed, l, t, r, b);
+        for (int i = 0; i < ChildCount - 1; i++)
+            if (GetChildAt(i) is { } cartao && cartao.Top < 0) cartao.Layout(cartao.Left, 0, cartao.Left, 0);
+    }
+
     protected override void OnDetachedFromWindow()
     {
+        ImagensDosEmotes.Mudaram -= AoMudarEmotes;
         Limpar();
         base.OnDetachedFromWindow();
     }
@@ -153,6 +171,8 @@ sealed class CartaoDeReacao : LinearLayout
         Escrever(_texto, _m, vezes, _cor);
     }
 
+    public void Reescrever() { if (_vezes > 0 && _m.Texto.Contains(':')) Escrever(_texto, _m, _vezes, _cor); }
+
 #if DEBUG && STREEMU_DEV
     public int Emotes => _texto.Emotes;
     public System.Action? AoTrocarQuadro { set => _texto.AoTrocarQuadro = value; }
@@ -168,7 +188,15 @@ sealed class CartaoDeReacao : LinearLayout
     /// <summary>Nome na cor da pessoa, o texto (o código de cada emote vira imagem) e o ×N. As marcas isolam a direção: um nome em árabe não inverte a mensagem ao lado.</summary>
     public static void Escrever(TextoComEmotes onde, MensagemDeReacao m, int vezes, Color cor)
     {
-        var pedacos = Reacoes.Partir(m.Texto);
+        var emotes = Sessao.Emotes;
+        bool falta = false;
+        // quem ainda não tem a imagem mostra o código; perguntar já pede o que falta
+        var pedacos = Reacoes.Partir(m.Texto, emotes, m.Ids).Select(p =>
+        {
+            var e = p.Emote is { } n ? emotes.Achar(n, m.Ids?.GetValueOrDefault(n)) : null;
+            if (e != null && ImagensDosEmotes.Parado(onde.Resources!, e, Tema.Dp(onde.Context!, 28)) == null) { e = null; falta = true; }
+            return (p.Texto, Emote: e);
+        }).ToList();
         // um caractere só no lugar de cada código: com reticências, o Android não parte a imagem ao meio
         string nome = $"\u2068{m.Nome}\u2069  ", corpo = string.Concat(pedacos.Select(p => p.Emote == null ? p.Texto : "\uFFFC")), vez = vezes > 1 ? $"  ×{vezes}" : "";
         var s = new SpannableString(nome + corpo + vez);
@@ -180,14 +208,14 @@ sealed class CartaoDeReacao : LinearLayout
         }
         Pintar(0, nome.Length);
         if (vez.Length > 0) Pintar(fimDoTexto, s.Length());
-        bool grande = Reacoes.SoEmoji(m.Texto);
+        bool grande = !falta && Reacoes.SoEmoji(m.Texto, emotes, m.Ids);
         if (grande) s.SetSpan(new RelativeSizeSpan(2f), nome.Length, fimDoTexto, SpanTypes.ExclusiveExclusive);
         onde.Esvaziar();
         int lado = Tema.Dp(onde.Context!, grande ? 56 : 28), i = nome.Length;
         foreach (var p in pedacos)
         {
-            if (p.Emote is not { } id) { i += p.Texto.Length; continue; }
-            s.SetSpan(onde.Emote(id, lado), i, i + 1, SpanTypes.ExclusiveExclusive);
+            if (p.Emote is not { } emote) { i += p.Texto.Length; continue; }
+            s.SetSpan(onde.Imagem(emote, lado), i, i + 1, SpanTypes.ExclusiveExclusive);
             i++;
         }
         onde.TextFormatted = s;

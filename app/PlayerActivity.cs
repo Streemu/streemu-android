@@ -56,6 +56,8 @@ public partial class PlayerActivity : Android.App.Activity, Ui.IFixoEscuro
         var codigos = (i.GetStringExtra("codigos") ?? i.GetStringExtra("codigo") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         _codigoTeste = codigos.Length > 0 ? codigos[0] : null;
         Sessao.Iniciar(this);
+        Sessao.EntrarEmLive();
+        Sessao.AssistindoNoGrupo(true, Sessao.GrupoId);   // nas mensagens e no menu desta live, só os emotes em comum (spec 061, 4.1)
         MontarTela();
         Sessao.Mensagem += AoReceber;
         Sessao.NaoEntregue += AoNaoEntregar;
@@ -173,7 +175,7 @@ public partial class PlayerActivity : Android.App.Activity, Ui.IFixoEscuro
 
     void Encerrar()
     {
-        if (_aberto == this) _aberto = null;
+        if (_aberto == this) { _aberto = null; Sessao.AssistindoNoGrupo(false, null); }
         if (!_playerIniciado || _fechando) return;
         _fechando = true;
         _editorProporcao?.Dismiss();

@@ -22,7 +22,8 @@ sealed class FolhaDaConversa
     readonly ScrollView _rolagem;
     readonly CampoDeReagir _campo;
     readonly TextView _permitir, _vazio;
-    readonly Dictionary<int, (ConversaDeReacoes.Linha Linha, bool Calada, TextoComEmotes Vista)> _linhas = [];
+    readonly Dictionary<int, (ConversaDeReacoes.Linha Linha, bool Calada, TextoComEmotes Vista, int Emotes)> _linhas = [];
+    int _emotes;   // sobe quando chega imagem ou catálogo: as linhas com código são reescritas
     VoltarDaGrade? _voltar;
     bool _fechada;
     bool _vaiRolar;
@@ -60,20 +61,30 @@ sealed class FolhaDaConversa
         _lista.AddView(_vazio);
         _rolagem = new ScrollView(tela);
         _rolagem.AddView(_lista);
+        // a mensagem que não cabe some esmaecendo, em vez de sair cortada na borda
+        _rolagem.VerticalFadingEdgeEnabled = true;
+        _rolagem.SetFadingEdgeLength(Tema.Dp(tela, 16));
         // o teclado encolhe a lista por baixo: quem estava no fim continua no fim, senão a próxima mensagem não apareceria
         _rolagem.LayoutChange += (_, e) =>
         {
             int antes = e.OldBottom - e.OldTop, agora = e.Bottom - e.Top;
+            _rolagem.Alpha = agora < Tema.Dp(tela, 40) ? 0f : 1f;   // deitado, o que sobra pode ser só uma fresta
             if (antes > 0 && antes != agora && NoFim(antes)) RolarAoFim();
         };
         // o peso faz a lista ceder espaço ao teclado, e não o campo
         folha.AddView(_rolagem, Tema.Lp(Tema.Cheio, 0, 1));
         _campo = new CampoDeReagir(tela, texto => Anfitriao.Ativo?.Responder(texto) ?? (Anfitriao.NoAr ? null : "A live acabou."));
         folha.AddView(_campo, Tema.Lp(Tema.Cheio, Tema.Ajusta));
-        // o Voltar fecha a grade dos emotes antes da folha; no Android 16 ele não chega como tecla
-        _campo.GradeMudou += LigarVoltarDaGrade;
-        _dialogo.KeyPress += (_, e) => e.Handled = e.KeyCode == Keycode.Back && e.Event?.Action == KeyEventActions.Up && _campo.FecharGrade();
+        // o Voltar fecha a busca e a grade dos emotes antes da folha; no Android 16 ele não chega como tecla
+        _campo.GradeMudou += aberta => { LigarVoltarDaGrade(aberta); Medir(comEmotes: aberta); };
         var margens = new Margens(m);
+        // deitado, o título e quase toda a folga também saem: com eles, os resultados da busca ficavam cortados em cima do teclado
+        _campo.SemAltura += sem =>
+        {
+            topo.Visibility = sem ? ViewStates.Gone : ViewStates.Visible;
+            margens.Folga(folha, sem ? Tema.Dp(tela, 4) : m);
+        };
+        _dialogo.KeyPress += (_, e) => e.Handled = e.KeyCode == Keycode.Back && e.Event?.Action == KeyEventActions.Up && _campo.Voltar();
         folha.SetOnApplyWindowInsetsListener(margens);
         folha.ViewTreeObserver!.GlobalLayout += (_, _) => margens.MedirCoberto(folha);
         // girar o celular recria a tela, e o Android tira a janela da folha sem DismissEvent
@@ -84,7 +95,7 @@ sealed class FolhaDaConversa
     void LigarVoltarDaGrade(bool aberta)
     {
         if (!OperatingSystem.IsAndroidVersionAtLeast(33)) return;
-        if (aberta) _dialogo.OnBackInvokedDispatcher.RegisterOnBackInvokedCallback(0, _voltar ??= new VoltarDaGrade(() => _campo.FecharGrade()));
+        if (aberta) _dialogo.OnBackInvokedDispatcher.RegisterOnBackInvokedCallback(0, _voltar ??= new VoltarDaGrade(() => _campo.Voltar()));
         else if (_voltar != null) _dialogo.OnBackInvokedDispatcher.UnregisterOnBackInvokedCallback(_voltar);
     }
 
@@ -94,14 +105,22 @@ sealed class FolhaDaConversa
         janela.SetBackgroundDrawable(new ColorDrawable(Color.Transparent));
         janela.SetGravity(GravityFlags.Bottom);
         janela.SetSoftInputMode(SoftInput.AdjustResize | SoftInput.StateHidden);
-        var medidas = _tela.Resources!.DisplayMetrics!;
-        janela.SetLayout(Math.Min(Tema.Dp(_tela, 560), medidas.WidthPixels), (int)(medidas.HeightPixels * (medidas.HeightPixels > medidas.WidthPixels ? 0.6 : 0.9)));
+        Medir(comEmotes: false);
         AvisoDeReacoes.ConversaAberta = true;
         AvisoDeReacoes.Esconder(_tela);
         Anfitriao.ReacoesMudaram += AoMudar;
+        ImagensDosEmotes.Mudaram += AoMudarEmotes;
         _dialogo.DismissEvent += (_, _) => Soltar();
         Redesenhar(rolar: true, abrindo: true);
         _dialogo.Show();
+    }
+
+    // com os emotes abertos a folha cresce: senão sobra uma fresta de lista, e a última mensagem fica cortada em cima deles
+    void Medir(bool comEmotes)
+    {
+        var medidas = _tela.Resources!.DisplayMetrics!;
+        double parte = medidas.HeightPixels <= medidas.WidthPixels ? 0.9 : comEmotes ? 0.78 : 0.6;
+        _dialogo.Window!.SetLayout(Math.Min(Tema.Dp(_tela, 560), medidas.WidthPixels), (int)(medidas.HeightPixels * parte));
     }
 
     void Soltar()
@@ -109,8 +128,11 @@ sealed class FolhaDaConversa
         if (_fechada) return;
         _fechada = true;
         Anfitriao.ReacoesMudaram -= AoMudar;
+        ImagensDosEmotes.Mudaram -= AoMudarEmotes;
         AvisoDeReacoes.ConversaAberta = false;
     }
+
+    void AoMudarEmotes() { _emotes++; AoMudar(); }
 
     void AoMudar() => _tela.RunOnUiThread(() =>
     {
@@ -139,6 +161,9 @@ sealed class FolhaDaConversa
         _campo.Visibility = permitidas ? ViewStates.Visible : ViewStates.Gone;
         if (!permitidas) _campo.FecharGrade();
         var linhas = live.Conversa;
+        // a imagem que chega aumenta a linha: quem subiu para reler continua vendo a mesma mensagem no mesmo lugar
+        View? ancora = rolar ? null : _linhas.Values.Select(x => (View)x.Vista).Where(v => v.Bottom > _rolagem.ScrollY).MinBy(v => v.Top);
+        int topo = ancora?.Top ?? 0;
         _vazio.Text = !permitidas ? "Quem assiste não pode mandar mensagens." : live.PodemReagir == 0 ? "Ninguém assistindo pode mandar mensagem agora." : "Ninguém mandou nada ainda.";
         _vazio.Visibility = linhas.Count == 0 || !permitidas ? ViewStates.Visible : ViewStates.Gone;
         // muda no lugar: recriar a linha sob o dedo cancelaria o toque, e o leitor de tela perderia onde estava
@@ -146,7 +171,7 @@ sealed class FolhaDaConversa
         foreach (var l in linhas)
         {
             bool calada = !l.Mensagem.Eu && live.EstaSilenciado(l.Mensagem.De);
-            if (_linhas.TryGetValue(l.N, out var antes) && antes.Linha == l && antes.Calada == calada) continue;
+            if (_linhas.TryGetValue(l.N, out var antes) && antes.Linha == l && antes.Calada == calada && (antes.Emotes == _emotes || !l.Mensagem.Texto.Contains(':'))) continue;
             var vista = antes.Vista;
             if (vista == null) _lista.AddView(vista = NovaLinha(live, l.Mensagem));
             CartaoDeReacao.Escrever(vista, l.Mensagem, l.Vezes, l.Mensagem.Eu ? Tema.DestaqueSuave : CartaoDeReacao.CorDaPessoa(l.Mensagem.De, Tema.Atual.Claro));
@@ -154,9 +179,10 @@ sealed class FolhaDaConversa
             vista.Descricao = vista.Emotes == 0 ? null : $"{l.Mensagem.Nome}: {l.Mensagem.Texto}" + (l.Vezes > 1 ? $", {l.Vezes} vezes" : "");
             if (!abrindo && (antes.Linha == null || antes.Linha.Vezes != l.Vezes)) vista.Mexer(MexerAoChegarMs);
             vista.Alpha = calada ? 0.5f : 1f;
-            _linhas[l.N] = (l, calada, vista);
+            _linhas[l.N] = (l, calada, vista, _emotes);
         }
         if (rolar) RolarAoFim();
+        else if (ancora != null) _rolagem.Post(() => { if (ancora.Parent != null && ancora.Top != topo) _rolagem.ScrollBy(0, ancora.Top - topo); });
     }
 
     TextoComEmotes NovaLinha(Anfitriao live, MensagemDeReacao m)
@@ -185,7 +211,15 @@ sealed class FolhaDaConversa
     /// <summary>A barra de gestos e o teclado embaixo da folha.</summary>
     sealed class Margens(int minimo) : Java.Lang.Object, View.IOnApplyWindowInsetsListener
     {
-        int _margens, _coberto;
+        int _margens, _coberto, _minimo = minimo;
+
+        /// <summary>A folga em cima e embaixo do conteúdo.</summary>
+        public void Folga(View v, int nova)
+        {
+            _minimo = nova;
+            v.SetPadding(v.PaddingLeft, nova, v.PaddingRight, v.PaddingBottom);
+            Aplicar(v);
+        }
 
         public WindowInsets OnApplyWindowInsets(View v, WindowInsets insets)
         {
@@ -213,7 +247,7 @@ sealed class FolhaDaConversa
 
         void Aplicar(View v)
         {
-            int baixo = Math.Max(minimo, Math.Max(_margens, _coberto > 0 ? _coberto + minimo : 0));
+            int baixo = Math.Max(_minimo, Math.Max(_margens, _coberto > 0 ? _coberto + _minimo : 0));
             if (v.PaddingBottom != baixo) v.SetPadding(v.PaddingLeft, v.PaddingTop, v.PaddingRight, baixo);
         }
     }

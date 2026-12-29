@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.46",
-  "versionCode": 47,
-  "notas": "- Protege o player de emote sem arte e numera as Novidades da 0.1.46\n- Mostra os emotes da Mumu nas reações da live\n- Adiciona a arte dos emotes da Mumu em WebP sem perda\n- Traz do Windows o reconhecimento dos emotes da Mumu nas reações",
+  "versao": "0.1.47",
+  "versionCode": 48,
+  "notas": "- Faz a tela de teste dos emotes valer no celular de verdade\n- Mede o teclado pela posição na tela na busca de emotes\n- Acerta a busca de emotes ao girar e com teclado físico\n- Faz a busca de emotes caber deitada com teclado alto\n- Mostra os resultados da busca de emotes com o celular deitado\n- Mantém inteira a última mensagem com os emotes abertos\n- Limita a animação da grade de emotes e mantém o foco e o ponto de novo\n- Mantém o envio, o nome e a imagem pronta ao adicionar um emote\n- Trata a falha de rede do Android nos pedidos da conta e dos emotes\n- Adiciona ao sandbox as ações dos emotes do grupo\n- Traz a versão final das regras dos emotes do grupo\n- Leva os emotes do grupo para as telas do app\n- Traz as listas de emotes do grupo e as regras de tela\n- Adiciona o conversor das imagens dos emotes do grupo\n- Deixa a demonstração reler o catálogo depois de um tempo",
   "obrigatoria": false,
-  "privado": "a13d01b29a3d4737506fa684e2d7a4bfa9adf652"
+  "privado": "2191799ad7e1b39fb28b23b017095854ca04161a"
 }
