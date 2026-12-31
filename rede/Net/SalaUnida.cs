@@ -65,7 +65,8 @@ public sealed class SalaUnida : ISala
             if (volta.Voltou(ligada) || (ligada && !lida)) { lida = true; EmotesDoGrupoMudaram?.Invoke(grupoId); }
             Mudou();
         };
-        Action<string, string, JsonObject> aoMensagem = (de, ap, msg) => Message?.Invoke(de, ap, msg);
+        // a mesma conta pode estar em dois grupos: o cx só vale na sala por onde veio, então a mensagem leva o grupo para a resposta voltar pela mesma
+        Action<string, string, JsonObject> aoMensagem = (de, ap, msg) => { if (msg.ContainsKey(GroupRoom.ChaveDoCx)) msg[ChaveDoGrupo] = grupoId; Message?.Invoke(de, ap, msg); };
         Action<string, JsonObject?> aoNaoEntregue = (para, msg) => AoNaoEntregue(sala, para, msg);
         Action aoTelemetria = () => TelemetryNow?.Invoke();
         Action aoAtividade = () => AtividadesMudaram?.Invoke();
@@ -314,6 +315,9 @@ public sealed class SalaUnida : ISala
         _live = live;
         foreach (var e in Copia()) e.Sala.SetLive(live);
     }
+
+    /// <summary>Chave de uso interno: o grupo de onde veio a mensagem com <c>cx</c> (<see cref="GroupRoom.ChaveDoCx"/>). Reescrita aqui, nunca vem do amigo.</summary>
+    public const string ChaveDoGrupo = "_grupo";
 
     public Task SendTo(string id, JsonObject msg)
     {

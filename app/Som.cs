@@ -34,6 +34,10 @@ sealed class Som : IDisposable
     public double MaiorIntervaloMs { get; private set; }
     long _ultimoPes, _janelaIntervalo; double _maiorJanela;
     public long Pacotes, Tocados, DescartadosAtraso, DescartadosAjuste, DescartadosFila, Erros;
+#if DEBUG && STREEMU_DEV
+    /// <summary>Sandbox: a maior amostra decodificada até agora (0 = só silêncio). É o que prova que chegou som de verdade, e não a faixa de silêncio.</summary>
+    public int Pico;
+#endif
     /// <summary>Som esperando na fila do AudioTrack agora, em ms.</summary>
     public double NaFilaMs { get; private set; }
     public string Nome { get; private set; } = "";
@@ -154,6 +158,9 @@ sealed class Som : IDisposable
     {
         var t = _track!;
         int bytesPorQuadro = 2 * _canais;
+#if DEBUG && STREEMU_DEV
+        for (int i = 0; i + 1 < pcm.Length; i += 2) Pico = Math.Max(Pico, Math.Abs((int)BitConverter.ToInt16(pcm, i)));
+#endif
         long naFila = _quadrosEscritos - (t.PlaybackHeadPosition & 0xFFFFFFFFL);
         NaFilaMs = naFila * 1000.0 / Taxa;
         if (NaFilaMs > MaxNaFilaMs) { Interlocked.Increment(ref DescartadosAtraso); return; }

@@ -16,6 +16,7 @@ namespace Streemu.Proto.Transmissao;
 /// <see cref="PeerLink"/> de envio por pessoa e por transmissão → <c>aceito {sessao, codigo}</c> (ou <c>recusado {sessao, motivo}</c>) → quando o túnel conecta,
 /// um SRT listener em 127.0.0.1:porta livre (o LocalRelay do espectador aponta para ele) → os blocos do mux, a partir de um quadro-chave.
 /// <c>parar</c> encerra a ligação; <c>reabrir_player</c> refaz o envio.
+/// Quem assiste pelo navegador (<c>web_*</c>, spec 045) fala com o <see cref="AnfitriaoWeb"/>; o teto de pessoas é um só para os dois.
 ///
 /// Threads: a sala chama <see cref="AoReceber"/> de fundo; a captura e o mux chamam <see cref="AoBloco"/> nas threads deles (só enfileira, nunca espera);
 /// cada espectador tem a sua thread de envio. Quem atrasa perde (a fila dele é limitada), e os outros não sentem.
@@ -60,7 +61,8 @@ sealed partial class Anfitriao : IDisposable
     public static List<string>? ContasQueAssistem()
     {
         if (Ativo is not { } a || !a._rodando) return null;
-        lock (a._gate) return a._espectadores.Values.Where(e => e.Link.Connected).Select(e => e.Link.PeerId).Distinct().ToList();
+        var web = a._web.ContasLigadas();   // fora do _gate: o AnfitriaoWeb pega o dele antes do nosso
+        lock (a._gate) return a._espectadores.Values.Where(e => e.Link.Connected).Select(e => e.Link.PeerId).Union(web).ToList();
     }
 
     public string StreamId => _streamId;
@@ -74,12 +76,14 @@ sealed partial class Anfitriao : IDisposable
 
     /// <summary>O FPS que a live pode ter agora, dado o pedido: limitado pelo menor monitor entre quem assiste (validade de 75 s), nunca abaixo de 60. Barato: sem timer, a validade se confere aqui.</summary>
     public int TetoDeFps(int fpsPedido) => _taxas.Teto(fpsPedido, DateTime.UtcNow);
-    public int Assistindo { get { lock (_gate) return _espectadores.Count; } }
+    /// <summary>Quantos assistem, pelo app e pelo navegador.</summary>
+    public int Assistindo { get { lock (_gate) return _espectadores.Count + _web.Ligados; } }
 
     /// <param name="kbps">A taxa pedida ao encoder: dimensiona a fila de cada espectador.</param>
     public Anfitriao(Captura captura, TsMux mux, int kbps)
     {
         _captura = captura; _mux = mux; _kbps = kbps;
+        _web = new AnfitriaoWeb(this, _turnWeb, MaxEspectadores, LivesDoCelular.DoProcesso);
     }
 
     /// <summary>Anuncia a live na sala e começa a atender pedidos. Chamar depois do <see cref="Captura.Iniciar"/> (a qualidade vem do tamanho que a captura aceitou).</summary>
@@ -90,6 +94,7 @@ sealed partial class Anfitriao : IDisposable
         if (_sala is not { Connected: true }) throw new InvalidOperationException("Sem conexão com o grupo.");
         Srt.srt_startup();
         _streamId = RandomId(10);
+        LivesDoCelular.DoProcesso.Anotar(_streamId);
         _desdeMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         // o lado menor, como "1080p" no PC: com o celular em pé a altura é o lado maior (o cartão mostrava "1904p")
         _qualidade = $"{Math.Min(_captura.Largura, _captura.Altura)}p {_captura.Fps} FPS";
@@ -108,6 +113,7 @@ sealed partial class Anfitriao : IDisposable
             ["resolucao"] = $"{_captura.Largura}x{_captura.Altura}", ["encoder"] = _captura.Encoder, ["audio"] = _captura.CanaisAudio,
         });
         AtualizarLive(forcar: true);
+        _web.PrepararTurn();
         _vigia = new Thread(Vigiar) { IsBackground = true, Name = "anfitriao-vigia" };
         _vigia.Start();
     }
@@ -133,6 +139,9 @@ sealed partial class Anfitriao : IDisposable
     void AoBloco(byte[] bytes, bool inicioDeChave)
     {
         foreach (var e in _lista) e.Enfileirar(bytes, inicioDeChave);
+        if (inicioDeChave) _chaveDoNavegador.Saiu(Environment.TickCount64);
+        else if (_chaveDoNavegador.Atender(Environment.TickCount64)) PedirChaveDoNavegador();
+        foreach (var w in _listaWeb) w.Fila.Por(bytes, inicioDeChave);
     }
 
     // ------------------------------------------------------------------ a sala
@@ -194,7 +203,7 @@ sealed partial class Anfitriao : IDisposable
         try
         {
             bool cheio;
-            lock (_gate) cheio = _espectadores.Count + _aceitando.Count - 1 >= MaxEspectadores && !_espectadores.Values.Any(x => x.Link.PeerId == de);
+            lock (_gate) cheio = _espectadores.Count + _aceitando.Count - 1 + _web.Quantos >= MaxEspectadores && !_espectadores.Values.Any(x => x.Link.PeerId == de);
             if (cheio)
             {
                 Log.Info($"{apelido} pediu para assistir, mas já são {MaxEspectadores} espectadores (o máximo); recusei.");
@@ -255,6 +264,7 @@ sealed partial class Anfitriao : IDisposable
     void AoNaoEntregar(string para, JsonObject? msg)
     {
         string sid = JsonSeguro.Texto(msg?["sessao"]) ?? "", tipo = JsonSeguro.Texto(msg?["tipo"]) ?? "";
+        if (tipo.StartsWith("web_", StringComparison.Ordinal)) { _web.NaoEntregue(msg); return; }
         Espectador? e;
         lock (_gate) _espectadores.TryGetValue(sid, out e);
         if (e == null || e.Link.PeerId != para) return;
@@ -295,6 +305,9 @@ sealed partial class Anfitriao : IDisposable
         if (Ativo == this) Ativo = null;
         _captura.Video -= AoVideo; _captura.Audio -= AoAudio; _mux.Saida -= AoBloco;
         Sessao.NaoEntregue -= AoNaoEntregar;
+        // os do navegador primeiro: o aviso deles não espera o fechamento em série dos do app (até 2,5 s cada)
+        try { _web.EncerrarTudo(); }
+        catch (Exception e) { Log.Info($"Erro ao encerrar quem assiste pelo navegador ({e.GetType().Name})."); }
         string[] todos;
         lock (_gate) todos = _espectadores.Keys.ToArray();
         foreach (var sid in todos) Encerrar(sid, avisar: true, esperar: true);
@@ -316,7 +329,7 @@ sealed partial class Anfitriao : IDisposable
     {
         lock (_gate)
         {
-            var info = _rodando ? new LiveInfo(_streamId, Jogo, _qualidade, _desdeMs, _espectadores.Count) : null;
+            var info = _rodando ? new LiveInfo(_streamId, Jogo, _qualidade, _desdeMs, _espectadores.Count + _web.Ligados) : null;
             if (!forcar && Equals(info, _ultimaLive)) return;
             _ultimaLive = info;
             try { _sala?.SetLive(info); } catch (Exception e) { Log.Info("SetLive: " + e.Message); }
@@ -343,10 +356,11 @@ sealed partial class Anfitriao : IDisposable
                 _ = Task.Run(() => { Parar(); Encerrou?.Invoke(motivo); });
                 return;
             }
-            try { LimparSumidos(); } catch (Exception e) { Log.Info("vigia: " + e.Message); }
+            try { LimparSumidos(); _web.Conferir(); } catch (Exception e) { Log.Info("vigia: " + e.Message); }
             if (++volta % 2 != 0) continue;
             double agora = relogio.Elapsed.TotalSeconds, dt = agora - ultimo; ultimo = agora;
             foreach (var e in _lista) Numeros(e, dt);
+            NumerosDoNavegador(dt);
         }
     }
 

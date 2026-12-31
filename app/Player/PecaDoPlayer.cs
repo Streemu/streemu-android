@@ -116,7 +116,7 @@ sealed partial class PecaDoPlayer
         List<string>? r = null;
         lock (Vivas)
             foreach (var p in Vivas)
-                if (p._tocando && !p._fechando && p._link != null && p.CodigoTeste == null) (r ??= new()).Add(p.Conta);
+                if (p._tocando && !p._fechando && (p._link != null || p._web != null) && p.CodigoTeste == null) (r ??= new()).Add(p.Conta);
         return r;
     }
 
@@ -210,8 +210,9 @@ sealed partial class PecaDoPlayer
     {
         Ui(() =>
         {
-            if (_tocando || _fechando) return;
+            if (_tocando || _fechando || _fimDoWeb) return;
             _tocando = true;
+            if (_web != null) LiveTerminouEm = null;   // voltou a mostrar (Tentar de novo depois de uma queda): não há mais volta pendente
             Fase = FaseDaPeca.Tocando;
             if (!_videoOkTel && _ligacaoTel != null)
             {
@@ -262,7 +263,7 @@ sealed partial class PecaDoPlayer
 
     // ================================================================================================ pedir para assistir
 
-    /// <summary>O mesmo pedido do Windows (MainForm.Grupo.cs, WatchAsync): ligação nova e "quero_assistir" com o meu código; conecta no "aceito".</summary>
+    /// <summary>O mesmo pedido do Windows (MainForm.Grupo.cs, WatchAsync): ligação nova e "quero_assistir" com o meu código; conecta no "aceito". Quem transmite pelo navegador vai por <c>AssistirNavegadorAsync</c>.</summary>
     async Task AssistirAsync()
     {
         if (_pedindo || _fechando) return;
@@ -289,6 +290,10 @@ sealed partial class PecaDoPlayer
         GrupoId = grupo;
         Esperando("Preparando a conexão...");
         _streamAssistida = live.StreamId;
+        // outra live que não a que acabou: a volta pendente já foi atendida, e sem isto uma falha aqui reabriria sozinha
+        if (live.StreamId != _streamQueAcabou) LiveTerminouEm = null;
+        // quem transmite pelo navegador não fala o túnel: o caminho é outro (WebRTC)
+        if (sala.Find(Conta) is { Version: AssistidaDoNavegador.VersaoDoMembroWeb, Proto: >= 1 } membro) { await AssistirNavegadorAsync(live, membro.Proto, tentativa); return; }
         string sid = IdAleatorio(12);
         PeerLink link;
         try
@@ -301,6 +306,7 @@ sealed partial class PecaDoPlayer
         finally { _pedindo = false; }
         if (_fechando || tentativa != _tentativa) { link.Dispose(); return; }
         _link = link;
+        _fimDoWeb = false;
         OuvirReacoes(link, live.StreamId);
         _taxaHz = 0;   // ligação nova: o transmissor ainda não sabe a taxa do meu monitor
         link.Tunnel.StateChanged += (s, msg) => Streemu.Util.Log.Info($"[{Apelido}] ligação {s}: {msg}");
@@ -329,6 +335,7 @@ sealed partial class PecaDoPlayer
     /// <summary>Mensagem da sala (na thread da tela). Só vale a desta peça: da conta dela e da sessão da ligação de agora (um "parar" de outra live não passa).</summary>
     public void AoReceber(string de, string apelido, JsonObject msg)
     {
+        if (_web is { } web && web.Receber(de, msg)) return;
         var link = _link;
         // a mensagem vem do PC de outra pessoa: campo com tipo errado vira nulo (GetValue lançaria aqui, na thread da tela)
         if (link == null || de != Conta || Streemu.Util.JsonSeguro.Texto(msg["sessao"]) != link.SessionId) return;
@@ -356,6 +363,7 @@ sealed partial class PecaDoPlayer
 
     public void AoNaoEntregar(string para, JsonObject? msg)
     {
+        if (_web is { } web && para == web.Conta && Streemu.Util.JsonSeguro.Texto(msg?["sessao"]) == web.Sid) { web.NaoEntregue(); return; }
         if (_link != null && para == Conta && Streemu.Util.JsonSeguro.Texto(msg?["sessao"]) == _link.SessionId)
         { EncerrarLigacao(avisar: false); Esperando($"{Apelido} saiu do grupo.", "", erro: true); }
     }
@@ -364,9 +372,11 @@ sealed partial class PecaDoPlayer
     public void AoMudarSala()
     {
         if (VoltaAcompanhada()) return;
-        if (CodigoTeste != null || _link == null) return;
+        if (CodigoTeste != null || (_link == null && _web == null)) return;
         var sala = Sessao.SalaDoGrupo(GrupoId);
         if (sala is { Connected: false }) return;
+        // a live de navegador tem os prazos dela (ConferirNavegador): a sala da página pisca sem a imagem parar
+        if (_web != null && sala != null) return;
         if (sala?.Find(Conta)?.Live != null) return;
         // a mesma live pode seguir noutro grupo em comum (o PC transmite para todos): passa a valer a sala dele
         if (Sessao.LiveDe(Conta, GrupoId) is { } outra && outra.Live.StreamId == _streamAssistida) { GrupoId = outra.GrupoId; return; }
@@ -409,7 +419,7 @@ sealed partial class PecaDoPlayer
     /// <summary>Wi-Fi para 4G (ou o contrário) muda o endereço: o túnel antigo morre. Pede de novo com uma ligação nova pela rede nova.</summary>
     public void AoMudarRede()
     {
-        if (_fechando || CodigoTeste != null || (_link == null && !_tocando)) return;
+        if (_fechando || CodigoTeste != null || (_link == null && _web == null && !_tocando)) return;
         Streemu.Util.Log.Info($"[{Apelido}] A rede mudou: pedindo de novo pela rede nova.");
         Telemetria.Evento("rede_mudou", new JsonObject { ["ligacao"] = _ligacaoTel });
         EncerrarLigacao(avisar: true);
@@ -444,6 +454,12 @@ sealed partial class PecaDoPlayer
     /// <summary>Fecha a ligação atual; com <paramref name="avisar"/>, manda "parar" para quem transmite (como o Windows faz quando o player fecha).</summary>
     void EncerrarLigacao(bool avisar, string? motivo = null)
     {
+        if (Interlocked.Exchange(ref _web, null) is { } web)
+        {
+            (_decDoWeb, _fimDoWeb) = (null, true);
+            FimDaLive(motivo ?? (avisar ? "pedido_de_novo" : "fim"));
+            web.Fechar(avisar);
+        }
         var link = Interlocked.Exchange(ref _link, null);
         if (link == null) return;
         _reacoes.Soltar();
@@ -476,6 +492,7 @@ sealed partial class PecaDoPlayer
         lock (Vivas) Vivas.Remove(this);
         _reacoes.Desligar();
         FimDaLive("fechou o player");
+        Interlocked.Exchange(ref _web, null)?.Fechar();
         var link = Interlocked.Exchange(ref _link, null);
         var sala = link != null ? Sessao.SalaPara(GrupoId, link.PeerId) : null;
         Decodificador? dec; Som? som;

@@ -172,7 +172,7 @@ sealed partial class PecaDoPlayer
         _demux.Quadro = d.Entregar;
         _demux.VideoPerdido = d.PerdeuPacote;
         // o som abre no primeiro pacote de áudio, quando a PMT já disse quantos canais são
-        _demux.Audio = (pes, pts) => ObterSom()?.Entregar(pes, pts);
+        _demux.Audio = (pes, pts) => ObterSom(_demux.CanaisAudio)?.Entregar(pes, pts);
         return d;
     }
 
@@ -237,10 +237,10 @@ sealed partial class PecaDoPlayer
         EncerrarLigacao(avisar: true, motivo: "decodificador");
     }
 
-    Som? ObterSom()
+    Som? ObterSom(int canais)
     {
         if (_som is { } som) return som;
-        lock (_midia) return _fechando ? null : _som ??= new Som(_demux.CanaisAudio) { Mudo = _mudo };
+        lock (_midia) return _fechando ? null : _som ??= new Som(canais) { Mudo = _mudo };
     }
 
     /// <summary>
@@ -320,6 +320,13 @@ sealed partial class PecaDoPlayer
         {
             await Task.Delay(2000);
             var t = _tunel; var d = _dec;
+            if (_web is { } web)
+            {
+                double ja = relogio.Elapsed.TotalSeconds;
+                PainelDoNavegador(web, Math.Max(0.1, ja - antes));
+                antes = ja;
+                continue;
+            }
             if (t == null)
             {
                 AvaliarQualidade(new AmostraDeQualidade(false, false, _tocando, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, _termico));

@@ -78,6 +78,33 @@ static partial class SandboxDev
         return Ok();
     }
 
+    static Android.Media.AudioTrack? _tom;
+
+    /// <summary>Um tom quase inaudível (ganho 0,005) tocando em repetição, para a captura da live ter som a medir do outro lado. <c>--es ligar nao</c> para.</summary>
+    static JsonObject Tom(bool ligar)
+    {
+        try
+        {
+            _tom?.Stop(); _tom?.Release(); _tom = null;
+            if (!ligar) return Ok();
+            const int hz = 48_000, amostras = hz / 10;   // 100 ms de 440 Hz: fecha em ciclos inteiros e repete sem estalo
+            var pcm = new short[amostras];
+            for (int k = 0; k < amostras; k++) pcm[k] = (short)(Math.Sin(2 * Math.PI * 440 * k / hz) * short.MaxValue * 0.005);
+            var faixa = new Android.Media.AudioTrack.Builder()
+                .SetAudioAttributes(new Android.Media.AudioAttributes.Builder().SetUsage(Android.Media.AudioUsageKind.Media)!.SetContentType(Android.Media.AudioContentType.Music)!.Build()!)
+                .SetAudioFormat(new Android.Media.AudioFormat.Builder().SetEncoding(Android.Media.Encoding.Pcm16bit)!.SetSampleRate(hz)!.SetChannelMask(Android.Media.ChannelOut.Mono)!.Build()!)
+                .SetTransferMode(Android.Media.AudioTrackMode.Static)
+                .SetBufferSizeInBytes(amostras * 2)
+                .Build();
+            faixa.Write(pcm, 0, amostras);
+            faixa.SetLoopPoints(0, amostras, -1);
+            faixa.Play();
+            _tom = faixa;
+            return Ok();
+        }
+        catch (Exception e) { return Falha("sem_tom", e.GetType().Name); }
+    }
+
     static async Task<bool> Esperar(Func<bool> cond, int ms)
     {
         for (long fim = Environment.TickCount64 + ms; Environment.TickCount64 < fim; await Task.Delay(150)) if (cond()) return true;

@@ -23,6 +23,7 @@ public partial class PlayerActivity
         ["aproximado"] = m.Aproximada, ["controles"] = p._controlesVisiveis,
         ["grade_aberta"] = p._campo.GradeAberta, ["emotes_a_vista"] = m.Reacoes.EmotesAVista, ["quadros_trocados"] = m.Reacoes.QuadrosTrocados,
         ["busca_aberta"] = p._campo.SandboxNaBusca, ["fileira_do_campo"] = p._campo.SandboxFileira,
+        ["midia"] = m.Peca.SandboxMidia(),
     }).ToArray()), []);
 
     internal static bool SandboxTocando(string conta) => NaTela(p => p._molduras.Any(m => m.Peca.Conta == conta && m.Peca.EstaTocando), false);
@@ -57,6 +58,14 @@ public partial class PlayerActivity
         if (p.Principal() is not { Peca.EstaTocando: true } m) return false;
         if ((p._aproximada == m) != aproximar) p.AlternarAproximacao(m);
         return (p._aproximada == m) == aproximar;
+    }, false);
+
+    /// <summary>Derruba o decodificador da live de <paramref name="dono"/> (ou da que está em foco): só um quadro-chave o traz de volta.</summary>
+    internal static bool SandboxPerderImagem(string? dono) => NaTela(p =>
+    {
+        if (p._molduras.FirstOrDefault(m => dono == null ? m == p._doSom : string.Equals(m.Peca.Apelido, dono, StringComparison.OrdinalIgnoreCase)) is not { Peca.EstaTocando: true } m) return false;
+        m.Peca.SandboxPerderImagem();
+        return true;
     }, false);
 
     internal static bool SandboxGrade(bool abrir) => NaTela(p =>

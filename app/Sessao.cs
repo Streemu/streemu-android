@@ -62,6 +62,7 @@ static partial class Sessao
         MeuAvatar.Mudou += () => { if (Conta.ContaId is { } eu) RelogioDeAvatar.Parar(eu); AnunciarAvatar(); Avisar(); };
         IniciarFoto(c);   // spec 058: a foto é da conta
         RelayConfig.Token = () => Conta.AcessoAsync();
+        GroupRoom.AnunciaNavegador = () => true;   // o celular atende quem assiste pelo navegador (spec 045): o "ola" leva proto
         Telemetria.Iniciar(c, forcar => Conta.AcessoAsync(forcar), () => Conta.TemConta ? Conta.Servidor : null, () => Apelido);
         UsoDoApp.Iniciar();
         Atualizacao.RegistrarResultadoPendente();
@@ -393,6 +394,7 @@ static partial class Sessao
                 Descartar(todas);
             });
         lock (_gate) { _miniaturas.Clear(); _avataresPedidos.Clear(); }
+        Anfitriao.EsquecerTurnDoNavegador();
         EsquecerEnviosDeAvatar();
         EsquecerFotos();
         Filme.CinemaSala.Zerar();
@@ -559,6 +561,16 @@ static partial class Sessao
                 if (Anfitriao.Ativo is { } ao) ao.AoReceber(de, apelido, msg);
                 else RecusarSemLive(de, msg);
                 return;
+            // quem usa o navegador (spec 045): o pedido para assistir à live do celular
+            case "web_oferta":
+                if (Anfitriao.Ativo is { } anfitriao) anfitriao.ReceberDoNavegador(de, apelido, msg);
+                else RecusarWebSemLive(de, msg);
+                return;
+            // o resto da negociação serve aos dois lados (quem assiste à minha live e a live de navegador que eu assisto): cada um só atende a própria sessão.
+            // O anfitrião lê agora, nesta thread, antes de o player receber
+            case { } tipo when tipo.StartsWith("web_", StringComparison.Ordinal):
+                Anfitriao.Ativo?.ReceberDoNavegador(de, apelido, msg);
+                break;
             // "parar" e "reabrir_player" servem aos dois lados. Se a sessão é de um espectador da minha live, é do Anfitriao; senão segue para o player
             // (que também confere a sessão: um "parar" de um espectador meu nunca fecha o meu próprio player por engano)
             case "parar" or "reabrir_player" when Anfitriao.Ativo is { } host && host.TemSessao(Streemu.Util.JsonSeguro.Texto(msg["sessao"]) ?? ""):
@@ -574,6 +586,16 @@ static partial class Sessao
         var sid = Streemu.Util.JsonSeguro.Texto(msg["sessao"]);
         if (string.IsNullOrEmpty(sid) || de == Conta.ContaId) return;
         _ = Enviar(de, new JsonObject { ["tipo"] = "recusado", ["sessao"] = sid, ["motivo"] = "O celular já parou de transmitir." });
+    }
+
+    /// <summary>Um navegador pediu a live que este celular já encerrou: responde à conexão que pediu, pela mesma sala. Live que não foi daqui: silêncio.</summary>
+    static void RecusarWebSemLive(string de, JsonObject msg)
+    {
+        var sid = Streemu.Util.JsonSeguro.Texto(msg["sessao"]);
+        var cx = Streemu.Util.JsonSeguro.Texto(msg[GroupRoom.ChaveDoCx]);
+        if (string.IsNullOrEmpty(sid) || sid.Length > 64 || cx == null || !LivesDoCelular.DoProcesso.EhDaqui(msg)) return;
+        if (SalaDoGrupo(Streemu.Util.JsonSeguro.Texto(msg[SalaUnida.ChaveDoGrupo])) is { } sala)
+            _ = sala.SendToConexao(de, cx, new JsonObject { ["tipo"] = "web_recusado", ["sessao"] = sid, ["motivo"] = $"{Apelido} já parou de transmitir." });
     }
 
     /// <summary>Tudo que vem de um amigo é tratado como não confiável: tamanho e dimensões conferidos antes de decodificar (limites do app no PC, spec 006).</summary>

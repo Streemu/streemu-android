@@ -58,6 +58,8 @@
     <ProjectReference Include="../rede/Streemu.Rede.csproj" />
     <!-- a tela Novidades: embutido no código, como no app Windows. Na pasta Assets o aapt2 falha quando o caminho do clone tem acento ("Área de Trabalho") -->
     <EmbeddedResource Include="NOVIDADES.md" LogicalName="NOVIDADES.md" />
+    <!-- A BSD da SIPSorcery exige que o texto dela acompanhe o programa distribuído. -->
+    <AndroidAsset Include="Licencas\SIPSorcery-LICENSE.md" Link="Assets\Licencas\SIPSorcery-LICENSE.md" />
     <!-- a insígnia grande: o motor do Windows (cópia exata, scripts/sincronizar-motor.ps1) e a página de toque; embutidos pelo mesmo motivo do acento -->
     <EmbeddedResource Include="Insignias\motor\*.js;Insignias\motor\*.css" LogicalName="insignia/motor/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Insignias\pagina\*" LogicalName="insignia/pagina/%(Filename)%(Extension)" />
@@ -69,6 +71,8 @@
     <ProjectReference Include="../arquivos/Streemu.Arquivos.csproj" />
     <ProjectReference Include="../acompanhar/Streemu.Acompanhar.csproj" />
     <PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer" Version="1.9.2.1" />
+    <!-- WebRTC com quem usa o navegador (spec 045): a mesma do app Windows. Só app/Media/Ponte*SipSorcery.cs a importam; licença em publico/TERCEIROS.md -->
+    <PackageReference Include="SIPSorcery" Version="10.0.21" />
     <!-- lib/arm64-v8a/libsrt.so (nativo/compilar-srt.ps1) entra sozinho: o .NET for Android empacota lib/<abi>/*.so por convenção -->
     <!-- lib/x86_64/libsrt.so (nativo/compilar-srt.ps1 -Emulador) é só para o emulador x86_64 do sandbox de DEV: fora do Debug do pacote DEV ele nunca entra no APK, mesmo que alguém ponha android-x64 nos RuntimeIdentifiers. -->
     <AndroidNativeLibrary Remove="lib\x86_64\**" Condition="'$(Configuration)' != 'Debug' Or '$(ApplicationId)' != 'br.com.streemu.proto.spike'" />

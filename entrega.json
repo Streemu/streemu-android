@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.49",
-  "versionCode": 50,
-  "notas": "- A ordem das insígnias é a mesma no celular e no computador: arrumou o fichário em um, aparece no outro.",
+  "versao": "0.1.50",
+  "versionCode": 51,
+  "notas": "- Assista no navegador quem transmite do celular: quem está no Streemu pelo navegador vê a sua tela com som, sem instalar nada.\n- Assista no celular quem transmite pelo navegador: é só tocar na live, como nas outras.",
   "obrigatoria": false,
-  "privado": "d3459710b30bcc85a50a2d11a3d88f5b050b16c1"
+  "privado": "b39dbf3736fbb46fb460c153bdaff88113d425c4"
 }

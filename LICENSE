@@ -672,3 +672,23 @@ may consider it more useful to permit linking proprietary applications with
 the library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.  But first, please read
 <https://www.gnu.org/licenses/why-not-lgpl.html>.
+
+
+----------------------------------------------------------------------
+
+PERMISSÃO ADICIONAL (GNU GPL versão 3, seção 7)
+
+Como exceção, os titulares do Streemu autorizam combinar o Streemu com as
+bibliotecas SIPSorcery e SIPSorceryMedia.Abstractions e distribuir o
+resultado, mesmo que a licença delas imponha restrição de uso que a GPL não
+tem. O restante do programa segue a GPL; essas bibliotecas seguem a licença
+delas (texto completo em TERCEIROS.md e no pacote distribuído). Quem
+modificar o Streemu pode manter ou retirar esta exceção na sua versão.
+
+(Additional permission under section 7 of the GNU GPL version 3: as an
+exception, the Streemu copyright holders permit combining Streemu with the
+SIPSorcery and SIPSorceryMedia.Abstractions libraries and distributing the
+result, even though their license imposes a use restriction that the GPL
+does not. The rest of the program remains under the GPL; those libraries
+remain under their own license. Anyone who modifies Streemu may keep or
+remove this exception in their version.)

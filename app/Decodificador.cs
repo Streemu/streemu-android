@@ -89,6 +89,15 @@ sealed class Decodificador : IDisposable
     public event Action<FalhaAbertura>? NaoAbriu;
     public bool Desistiu => _desistiu;
     volatile bool _desistiu;
+    /// <summary>Só o próximo quadro-chave traz a imagem (tela que voltou, codec reaberto ou caído, fila cheia, pacote perdido).</summary>
+    public bool EsperandoChave => _esperandoChave;
+#if DEBUG && STREEMU_DEV
+    /// <summary>Só no sandbox: o mesmo estado de um SetOutputSurface recusado ou de um codec caído, que o emulador não produz a pedido.</summary>
+    public void SandboxPerderImagem()
+    {
+        lock (_gate) { _reabrir = true; _esperandoChave = true; PararNaTela(); }
+    }
+#endif
 
     /// <summary>
     /// O decodificador abriu mas uma das threads dele (entrada ou saída) caiu por exceção com o codec ainda em uso (Samsung A11, 2026-11-27: duas vezes

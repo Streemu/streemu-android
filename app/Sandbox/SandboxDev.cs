@@ -98,8 +98,10 @@ static partial class SandboxDev
             case "live_sair": PlayerActivity.FecharAberto(); return Ok();
             case "live_transmitir": return await LiveTransmitirAsync(c);
             case "live_parar": ServicoTransmissao.Parar(); return Ok();
+            case "tom": return Tom(i.GetStringExtra("ligar") != "nao");
             case "live_controles": return PlayerActivity.SandboxControles(i.GetStringExtra("mostrar") != "nao") ? Estado() : Falha("sem_live", "Nenhuma live em foco tocando, ou o campo está aberto.");
             case "live_aproximar": return PlayerActivity.SandboxAproximar(i.GetStringExtra("valor") != "nao") ? Estado() : Falha("sem_live", "Nenhuma live em foco tocando, ou a imagem já preenche a altura.");
+            case "live_perder_imagem": return PlayerActivity.SandboxPerderImagem(i.GetStringExtra("dono")) ? Estado() : Falha("sem_live", "Essa live não está tocando.");
             case "reagir": return Reagir(i.GetStringExtra("dono"), i.GetStringExtra("texto"));
             case "reagir_campo": return PlayerActivity.SandboxCampo(i.GetStringExtra("abrir") != "nao") ? Estado() : Falha("sem_campo", "A live da frente não aceita mensagens agora.");
             case "reagir_grade": return PlayerActivity.SandboxGrade(i.GetStringExtra("abrir") != "nao") ? Estado() : Falha("sem_campo", "A live da frente não aceita mensagens agora.");
@@ -123,7 +125,7 @@ static partial class SandboxDev
                 if (i.HasExtra("quadros")) Ui.FicharioWeb.QuadrosPorSegundo = i.GetIntExtra("quadros", 60);   // --ei quadros 0: na cadência da tela
                 return await FicharioAsync(acao, i.GetStringExtra("conta"), i.GetBooleanExtra("ligado", false));
             case "fichario_ordem": return await OrdemDoFicharioAsync(c, i.GetStringExtra("ids"));
-            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: fichario_abrir, fichario_estado, fichario_forcar, fichario_ordem, insignia_abrir, insignia_revelar, insignia_virar, insignia_proxima, insignia_todas, ping, entrar, sair, estado, capacidade, grupo, foto_definir, foto_remover, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair, live_assistir, live_sair, live_transmitir, live_parar, live_controles, live_aproximar, reagir, reagir_campo, reagir_grade, reagir_busca, reacoes_responder, reacoes_permitir, reacoes_silenciar, reacoes_ouvir, emotes, emotes_abrir, emotes_enviar, emotes_renomear, emotes_remover.");
+            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: fichario_abrir, fichario_estado, fichario_forcar, fichario_ordem, insignia_abrir, insignia_revelar, insignia_virar, insignia_proxima, insignia_todas, ping, entrar, sair, estado, capacidade, grupo, foto_definir, foto_remover, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair, live_assistir, live_sair, live_transmitir, live_parar, live_controles, live_aproximar, live_perder_imagem, reagir, reagir_campo, reagir_grade, reagir_busca, reacoes_responder, reacoes_permitir, reacoes_silenciar, reacoes_ouvir, emotes, emotes_abrir, emotes_enviar, emotes_renomear, emotes_remover.");
             default: return Falha("acao_desconhecida", "Não existe a ação '" + acao + "'.");
         }
     }
