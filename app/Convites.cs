@@ -244,29 +244,37 @@ static class Convites
 
     static void Compartilhar(MainActivity a, string nome, string link)
     {
+        if (!AbrirCompartilhar(a, $"Entra no meu grupo \"{nome}\" no Streemu: {link}", "Convidar para o grupo"))
+            Aviso(a, "Não encontrei um app para compartilhar. Use Copiar.", longo: true);
+    }
+
+    /// <summary>Abre o compartilhar do Android com um texto. Falso se não deu para abrir: quem chama decide o que fazer.</summary>
+    public static bool AbrirCompartilhar(Context c, string texto, string titulo)
+    {
         try
         {
             var enviar = new Intent(Intent.ActionSend);
             enviar.SetType("text/plain");
-            enviar.PutExtra(Intent.ExtraText, $"Entra no meu grupo \"{nome}\" no Streemu: {link}");
-            a.StartActivity(Intent.CreateChooser(enviar, "Convidar para o grupo"));
+            enviar.PutExtra(Intent.ExtraText, texto);
+            c.StartActivity(Intent.CreateChooser(enviar, titulo));
+            return true;
         }
-        catch (Exception e) when (e is ActivityNotFoundException or Android.OS.RemoteException) { Aviso(a, "Não encontrei um app para compartilhar. Use Copiar.", longo: true); }
+        catch (Exception e) when (e is ActivityNotFoundException or Android.OS.RemoteException) { return false; }
     }
 
-    static void Copiar(MainActivity a, string link)
+    public static void Copiar(Context c, string link, string rotulo = "Convite do Streemu")
     {
         try
         {
-            if (a.GetSystemService(Context.ClipboardService) is ClipboardManager cm)
+            if (c.GetSystemService(Context.ClipboardService) is ClipboardManager cm)
             {
-                cm.PrimaryClip = ClipData.NewPlainText("Convite do Streemu", link);
-                Aviso(a, "Link copiado.");
+                cm.PrimaryClip = ClipData.NewPlainText(rotulo, link);
+                Aviso(c, "Link copiado.");
                 return;
             }
         }
         catch (Exception e) { Logcat.Warn("Streemu", "copiar: " + e.GetType().Name); }
-        Aviso(a, "Não consegui copiar o link.", longo: true);
+        Aviso(c, "Não consegui copiar o link.", longo: true);
     }
 
     // ------------------------------------------------------------------ Sair do grupo

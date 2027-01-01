@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.50",
-  "versionCode": 51,
-  "notas": "- Assista no navegador quem transmite do celular: quem está no Streemu pelo navegador vê a sua tela com som, sem instalar nada.\n- Assista no celular quem transmite pelo navegador: é só tocar na live, como nas outras.",
+  "versao": "0.1.51",
+  "versionCode": 52,
+  "notas": "- Em outros aparelhos: na aba Mais, envie o link do Streemu para Windows ou do navegador para usar no computador.",
   "obrigatoria": false,
-  "privado": "b39dbf3736fbb46fb460c153bdaff88113d425c4"
+  "privado": "0dac14d5c8d07bd98dc2483b60e42e2b29f216c0"
 }

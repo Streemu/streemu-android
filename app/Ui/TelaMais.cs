@@ -44,6 +44,8 @@ static partial class Telas
         col.AddView(CartaoDosAvisos(c));
         col.AddView(TituloDeSecao(c, "Ao assistir"));
         col.AddView(CartaoDoAvisoDeQualidade(c));
+        col.AddView(TituloDeSecao(c, "Em outros aparelhos"));
+        col.AddView(CartaoDosOutrosAparelhos(c));
         col.AddView(TituloDeSecao(c, "Sobre"));
         col.AddView(CartaoSobre(c));
         col.AddView(BotaoSair(c, sair));
@@ -171,6 +173,54 @@ static partial class Telas
         linha.Click += (_, _) => { bool novo = !Streemu.Proto.Player.AvisoDeQualidade.Ligado(c); Streemu.Proto.Player.AvisoDeQualidade.Definir(c, novo); chave.Ligada = novo; };
         cartao.AddView(linha);
         return cartao;
+    }
+
+    // Os endereços que a seção "Em outros aparelhos" manda (spec 063). Para o Windows vai a página inicial, e não o instalador: o link pode ser
+    // aberto no próprio celular.
+    const string SiteParaWindows = "https://www.streemu.com.br/";
+    const string SiteNoNavegador = "https://www.streemu.com.br/app";
+
+    /// <summary>"Em outros aparelhos" (spec 063, 3): só as versões que não são esta; tocar manda o link pelo compartilhar do Android.</summary>
+    static View CartaoDosOutrosAparelhos(Context c)
+    {
+        var cartao = Cartao(c);
+        cartao.AddView(LinhaDeOutroAparelho(c, Resource.Drawable.ic_monitor, "Windows", "O app completo, no computador.",
+            "Enviar o link do Streemu para Windows", "Streemu para Windows: ", SiteParaWindows));
+        cartao.AddView(Fio(c), Tema.Lp(Tema.Cheio, Tema.Dp(c, 1)));
+        cartao.AddView(LinhaDeOutroAparelho(c, Resource.Drawable.ic_globo, "Navegador", "Sem instalar nada, no computador.",
+            "Enviar o link do Streemu no navegador", "Streemu no navegador: ", SiteNoNavegador));
+        return cartao;
+    }
+
+    static View LinhaDeOutroAparelho(Context c, int icone, string nome, string apoio, string descricao, string frase, string endereco)
+    {
+        var linha = Tema.Linha(c);
+        linha.SetPadding(Tema.Dp(c, 16), Tema.Dp(c, 10), Tema.Dp(c, 12), Tema.Dp(c, 10));
+        linha.SetMinimumHeight(Tema.Dp(c, 52));
+        linha.Background = Tema.Tocavel(c, Tema.Cartao, 0);
+        linha.Clickable = true;
+        // o leitor de tela troca o texto das filhas por este: leva o nome e o apoio junto da ação
+        linha.ContentDescription = $"{nome}. {apoio} {descricao}";
+        linha.Click += (_, _) =>
+        {
+            // sem app para compartilhar, o link vai para a área de transferência
+            if (!Convites.AbrirCompartilhar(c, frase + endereco, descricao)) Convites.Copiar(c, endereco, "Link do Streemu");
+        };
+        linha.AddView(Tema.Icone(c, icone, Tema.CorTexto));
+        var textos = Tema.Coluna(c);
+        textos.SetPadding(Tema.Dp(c, 14), 0, Tema.Dp(c, 8), 0);
+        textos.AddView(Tema.Texto(c, nome, 16));
+        textos.AddView(Tema.Texto(c, apoio, 14, Tema.TextoApagado));
+        linha.AddView(textos, Tema.Lp(0, Tema.Ajusta, 1));
+        var acao = Tema.Texto(c, "Enviar link", 14, Tema.TextoApagado);
+        // com a fonte grande, à direita ele espremeria o nome: desce para baixo do apoio
+        if (c.Resources!.Configuration!.FontScale >= 1.3f)
+        {
+            acao.SetPadding(0, Tema.Dp(c, 4), 0, 0);
+            textos.AddView(acao);
+        }
+        else linha.AddView(acao);
+        return linha;
     }
 
     static string EstadoDoDiagnostico() =>

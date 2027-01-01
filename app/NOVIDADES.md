@@ -4,6 +4,9 @@ frases curtas, sem causa técnica e sem nome de pessoa (o arquivo vai para o rep
 PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última versão); quem lança renomeia a seção para a versão.
 -->
 
+## 0.1.51 — 2026-12-31
+- **Em outros aparelhos:** na aba Mais, envie o link do Streemu para Windows ou do navegador para usar no computador.
+
 ## 0.1.50 — 2026-12-30
 - **Assista no navegador quem transmite do celular:** quem está no Streemu pelo navegador vê a sua tela com som, sem instalar nada.
 - **Assista no celular quem transmite pelo navegador:** é só tocar na live, como nas outras.
