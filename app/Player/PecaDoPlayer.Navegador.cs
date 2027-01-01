@@ -47,7 +47,7 @@ sealed partial class PecaDoPlayer
         Telemetria.Evento("live", new JsonObject
         {
             ["papel"] = "assiste", ["transmissao"] = live.StreamId, ["ligacao"] = sid, ["outro_apelido"] = Streemu.Util.Pseudonimos.Para(Conta, Apelido), ["jogo"] = live.Game, ["qualidade"] = live.Quality,
-            ["gatilho"] = tentativa == 1 ? "inicio" : "de_novo", ["peca"] = Indice, ["pecas"] = Quantas(),
+            ["gatilho"] = tentativa == 1 ? "inicio" : "de_novo", ["peca"] = Indice, ["pecas"] = Quantas(), ["via"] = "navegador",
         });
         web.Ligou += () =>
         {
