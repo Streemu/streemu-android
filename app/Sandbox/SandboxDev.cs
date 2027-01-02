@@ -87,6 +87,8 @@ static partial class SandboxDev
                 return Atualizacao.SandboxOferecer(i.GetStringExtra("arquivo") ?? "", i.GetStringExtra("notas") ?? "- Teste de atualização.") is { } recusa ? Falha("apk", recusa) : Ok();
             case "sair": return await Exclusivo(() => SairAsync(c));
             case "estado": return Estado();
+            case "outras_versoes_ver" or "outras_versoes_fechar": return TocarNasOutrasVersoes(acao == "outras_versoes_ver");
+            case "outras_versoes_adiantar": OutrasVersoesDoApp.Adiantado += TimeSpan.FromMinutes(i.GetIntExtra("min", 30)); return Ok();   // --ei min 31
             case "capacidade": return Capacidade(c);
             case "foto_definir": return await FotoDefinirAsync(i.GetStringExtra("arquivo"));
             case "foto_remover": return await FotoRemoverAsync();
@@ -125,10 +127,13 @@ static partial class SandboxDev
                 if (i.HasExtra("quadros")) Ui.FicharioWeb.QuadrosPorSegundo = i.GetIntExtra("quadros", 60);   // --ei quadros 0: na cadência da tela
                 return await FicharioAsync(acao, i.GetStringExtra("conta"), i.GetBooleanExtra("ligado", false));
             case "fichario_ordem": return await OrdemDoFicharioAsync(c, i.GetStringExtra("ids"));
-            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: fichario_abrir, fichario_estado, fichario_forcar, fichario_ordem, insignia_abrir, insignia_revelar, insignia_virar, insignia_proxima, insignia_todas, ping, entrar, sair, estado, capacidade, grupo, foto_definir, foto_remover, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair, live_assistir, live_sair, live_transmitir, live_parar, live_controles, live_aproximar, live_perder_imagem, reagir, reagir_campo, reagir_grade, reagir_busca, reacoes_responder, reacoes_permitir, reacoes_silenciar, reacoes_ouvir, emotes, emotes_abrir, emotes_enviar, emotes_renomear, emotes_remover.");
+            case "": return Falha("sem_acao", "Faltou --es acao <nome>. Ações: fichario_abrir, fichario_estado, fichario_forcar, fichario_ordem, insignia_abrir, insignia_revelar, insignia_virar, insignia_proxima, insignia_todas, ping, entrar, sair, estado, capacidade, grupo, foto_definir, foto_remover, cinema_anfitriao, cinema_assistir, cinema_tocar, cinema_pausar, cinema_pular, cinema_sair, live_assistir, live_sair, live_transmitir, live_parar, live_controles, live_aproximar, live_perder_imagem, reagir, reagir_campo, reagir_grade, reagir_busca, reacoes_responder, reacoes_permitir, reacoes_silenciar, reacoes_ouvir, emotes, emotes_abrir, emotes_enviar, emotes_renomear, emotes_remover, outras_versoes_ver, outras_versoes_fechar, outras_versoes_adiantar.");
             default: return Falha("acao_desconhecida", "Não existe a ação '" + acao + "'.");
         }
     }
+
+    static JsonObject TocarNasOutrasVersoes(bool ver) => MainActivity.NaTelaDoSandbox?.SandboxTocarNasOutrasVersoes(ver) == true
+        ? Estado() : Falha("sem_cartao", "O cartão das outras versões não está na tela.");
 
     static async Task<JsonObject> Exclusivo(Func<Task<JsonObject>> f)
     {
@@ -283,6 +288,12 @@ static partial class SandboxDev
         r["cinema"] = cinema;
         r["live"] = EstadoDaLive();
         r["insignia"] = EstadoDaInsignia();
+        r["outras_versoes"] = OutrasVersoesDoApp.EstadoParaSandbox();
+        if (MainActivity.NaTelaDoSandbox?.SandboxFocoDosOutrosAparelhos is { } foco)
+        {
+            r["outras_versoes"]!["secao_na_tela"] = foco.NaTela;
+            r["outras_versoes"]!["secao_com_foco"] = foco.ComFoco;
+        }
         return r;
     }
 

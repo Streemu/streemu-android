@@ -44,7 +44,9 @@ static partial class Telas
         col.AddView(CartaoDosAvisos(c));
         col.AddView(TituloDeSecao(c, "Ao assistir"));
         col.AddView(CartaoDoAvisoDeQualidade(c));
-        col.AddView(TituloDeSecao(c, "Em outros aparelhos"));
+        var outrosAparelhos = TituloDeSecao(c, "Em outros aparelhos");
+        outrosAparelhos.Tag = MarcaDosOutrosAparelhos;   // o "Ver como" do cartão do Início rola até aqui
+        col.AddView(outrosAparelhos);
         col.AddView(CartaoDosOutrosAparelhos(c));
         col.AddView(TituloDeSecao(c, "Sobre"));
         col.AddView(CartaoSobre(c));
@@ -174,6 +176,8 @@ static partial class Telas
         cartao.AddView(linha);
         return cartao;
     }
+
+    public const string MarcaDosOutrosAparelhos = "outros-aparelhos";
 
     // Os endereços que a seção "Em outros aparelhos" manda (spec 063). Para o Windows vai a página inicial, e não o instalador: o link pode ser
     // aberto no próprio celular.

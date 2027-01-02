@@ -58,6 +58,7 @@ static partial class Sessao
         Conta.IdPc = () => pcDaConta;   // spec 029, 8.2: sem isto toda conta criada aqui dispara o alerta "sem_pc"
         Conta.NomeMudou += AoMudarNome;
         Insignias.FicharioDoApp.Garantir(c);   // só lê o catálogo e o último fichário do disco; a rede só roda quando a aba Mais abre
+        OutrasVersoesDoApp.Iniciar(_app!);
         MeuAvatar.Iniciar(c);
         MeuAvatar.Mudou += () => { if (Conta.ContaId is { } eu) RelogioDeAvatar.Parar(eu); AnunciarAvatar(); Avisar(); };
         IniciarFoto(c);   // spec 058: a foto é da conta
@@ -433,6 +434,7 @@ static partial class Sessao
     {
         ConferirEmotes();   // sem conta valem só os embutidos
         Insignias.FicharioDoApp.Limpar();   // o nível e o fichário são da conta que saiu
+        OutrasVersoesDoApp.Esquecer();      // o cartão das outras versões também
         Avisar();
     }
 

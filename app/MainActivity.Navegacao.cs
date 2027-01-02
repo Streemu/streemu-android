@@ -265,6 +265,8 @@ public partial class MainActivity
     {
         OuvirArquivos();
         AtualizarBarra();
+        OutrasVersoesDoApp.Conferir();   // spec 063: uma consulta por abertura (e quando a conta muda), em segundo plano
+        _cartaoDasOutrasVersoes = null;
         foreach (var (aba, item) in _botoesNav)
         {
             bool atual = aba == _aba;
@@ -280,6 +282,7 @@ public partial class MainActivity
         if (_subtela != Subtela.Fichario) SoltarFicharioWeb();
         // a rolagem só fica na mesma tela: mesma aba e mesma subtela (abrir Novidades com Mais rolada abria Novidades no meio)
         int rolagem = _telaAtual != null && _abaDaTela == _aba && _subtelaDaTela == _subtela ? _telaAtual.ScrollY : 0;
+        bool focoNosOutros = _abaDaTela == _aba && FocoNosOutrosAparelhos(_telaAtual);
         _conteudo.RemoveAllViews();
         _telaAtual = _aba switch
         {
@@ -289,7 +292,7 @@ public partial class MainActivity
             Aba.Mais when _subtela == Subtela.Novidades => Telas.Novidades(this, FecharSubtela, Novidades.Ler(), Atualizacao.VersaoInstalada, MostrarNaoLancado),
             Aba.Inicio => Telas.Inicio(this, Assistir, () => Convites.PedirCriacao(this), () => Convites.PedirConvite(this),
                                        ServicoTransmissao.Parar, ConvidarParaOGrupo,
-                                       EnvioArquivos.EnvioDeArquivos.Liberado ? EnviarArquivoPara : null, () => AbrirFichario(), AbrirInsigniaDe),
+                                       EnvioArquivos.EnvioDeArquivos.Liberado ? EnviarArquivoPara : null, () => AbrirFichario(), AbrirInsigniaDe, CartaoDasOutrasVersoes),
             Aba.Grupos => Telas.Grupos(this, Assistir, () => Convites.PedirCriacao(this), () => Convites.PedirConvite(this),
                                       g => Convites.Convidar(this, g), g => Convites.ConfirmarSaidaDoGrupo(this, g), AbrirInsigniaDe),
             Aba.Cinema => Telas.Cinema(this, TenhoOArquivo, BaixarOFilme, AssistirBaixado, a => Filme.BaixarFilme.Parar(Streemu.Util.JsonSeguro.Texto(a["filme"]) ?? ""), AssistirPelaTransmissao, CriarSessao),
@@ -300,12 +303,16 @@ public partial class MainActivity
         _abaDaTela = _aba;
         _subtelaDaTela = _subtela;
         InserirConvite(_telaAtual);
+        // o convite de apoio só se arma aqui, depois de o Início montado: o outro cartão espera
+        if (_conviteArmado && _cartaoDasOutrasVersoes != null) _cartaoDasOutrasVersoes.Visibility = ViewStates.Gone;
+        _botaoFixo = null;
         _conteudo.AddView(_telaAtual);
         // o "Transmitir" fica fixo por cima do Início, e o fim da lista ganha folga para não ficar embaixo dele
         if (_aba == Aba.Inicio && _subtela == Subtela.Nenhuma && Telas.BotaoTransmitir(this, AbrirTelaTransmitir) is { } transmitir)
         {
             int borda = Tema.Dp(this, 16);
             _conteudo.AddView(transmitir, new FrameLayout.LayoutParams(Tema.Ajusta, Tema.Ajusta, GravityFlags.Bottom | GravityFlags.End) { MarginEnd = borda, BottomMargin = borda });
+            _botaoFixo = transmitir;
             var lista = _telaAtual.GetChildAt(0)!;
             lista.SetPadding(lista.PaddingLeft, lista.PaddingTop, lista.PaddingRight, Tema.Dp(this, 96));
         }
@@ -314,6 +321,8 @@ public partial class MainActivity
             _conteudo.AddView(Telas.RodapeDeArquivos(this, _estadoArquivos, AcoesArquivos()), new FrameLayout.LayoutParams(Tema.Cheio, Tema.Ajusta, Android.Views.GravityFlags.Bottom));
         // redesenho na mesma aba (chegou uma miniatura, alguém entrou): a rolagem fica onde estava
         if (rolagem > 0) { var t = _telaAtual; t.Post(() => t.ScrollTo(0, rolagem)); }
+        if (_irParaOutrosAparelhos) RolarAteOutrosAparelhos(_telaAtual);
+        else if (focoNosOutros) DevolverFocoAosOutrosAparelhos(_telaAtual);
     }
 
     void Assistir(Member m)

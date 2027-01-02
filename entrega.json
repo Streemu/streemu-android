@@ -1,7 +1,7 @@
 {
-  "versao": "0.1.51",
-  "versionCode": 52,
-  "notas": "- Em outros aparelhos: na aba Mais, envie o link do Streemu para Windows ou do navegador para usar no computador.",
+  "versao": "0.1.52",
+  "versionCode": 53,
+  "notas": "- Versão usada: o Streemu passa a guardar em qual versão a sua conta foi usada (Windows, Android ou navegador), para saber onde melhorar.",
   "obrigatoria": false,
-  "privado": "0dac14d5c8d07bd98dc2483b60e42e2b29f216c0"
+  "privado": "85a253aef1249e9dff459e7a0afebb5c9a4ceed7"
 }

@@ -58,6 +58,7 @@ public partial class MainActivity : Android.App.Activity
         }
 #endif
         Sessao.Iniciar(this, aguardarAtualizacao: Atualizacao.DeveVerificarAoAbrir);
+        if (savedInstanceState == null) OutrasVersoesDoApp.NovaAbertura();   // spec 063: girar a tela ou trocar o tema não é abrir o app de novo
         // o link do convite vem só na primeira criação: girar a tela ou voltar pelo Recentes reentrega o mesmo Intent
         if (savedInstanceState == null && (Intent == null || (Intent.Flags & ActivityFlags.LaunchedFromHistory) == 0)) Convites.Receber(this, Intent);
         _aba = AbaSalva(savedInstanceState);
@@ -113,6 +114,7 @@ public partial class MainActivity : Android.App.Activity
         base.OnStart();
         if (_raiz == null) return;
         _visivel = true;
+        OutrasVersoesDoApp.VoltouParaFrente();   // spec 063: meia hora fora (ou outro dia) vale como abrir de novo
         Sessao.Mudou += MarcarRedesenho;
         Sessao.EmotesDosGruposMudaram += AoMudarEmotesDosGrupos;
         Sessao.EmotesMudaram += AvisarEmotesDepois;   // também quando paro de assistir (o player na minitela fecha sem a tela voltar à frente)
@@ -127,6 +129,8 @@ public partial class MainActivity : Android.App.Activity
     protected override void OnStop()
     {
         _visivel = false;
+        // com uma live ou um filme por cima, o app continua na frente
+        if (!PlayerActivity.Aberto && !Filme.FilmeActivity.TemTela()) OutrasVersoesDoApp.SaiuDaFrente();
         if (_ficharioWeb != null && !FicharioWeb.Disponivel(this)) SoltarFicharioWeb();   // uma live ou filme abriu por cima (Continuar assistindo): daqui em diante nada redesenha; a volta recria
         EncerrarConviteSeVisto();
         Streemu.Proto.Avatares.RelogioDeAvatar.ParaTudo();   // avatar de GIF não anima com o app no fundo

@@ -4,6 +4,9 @@ frases curtas, sem causa técnica e sem nome de pessoa (o arquivo vai para o rep
 PR comum só acrescenta itens em "## Não lançado" (no topo, antes da última versão); quem lança renomeia a seção para a versão.
 -->
 
+## 0.1.52 — 2027-01-01
+- **Versão usada:** o Streemu passa a guardar em qual versão a sua conta foi usada (Windows, Android ou navegador), para saber onde melhorar.
+
 ## 0.1.51 — 2026-12-31
 - **Em outros aparelhos:** na aba Mais, envie o link do Streemu para Windows ou do navegador para usar no computador.
 

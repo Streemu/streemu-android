@@ -22,7 +22,7 @@ static partial class Telas
 
     /// <summary>Monta o Início inteiro. Ex.: <c>Telas.Inicio(this, Assistir, criar, entrar, ServicoTransmissao.Parar, ConvidarParaOGrupo)</c></summary>
     public static ScrollView Inicio(Context c, Action<Member> assistir, Action criarGrupo, Action entrarComConvite, Action parar, Action convidar, Action<Member>? enviarArquivo = null,
-                                     Action? abrirFichario = null, Action<string, string?>? abrirInsignia = null)
+                                     Action? abrirFichario = null, Action<string, string?>? abrirInsignia = null, Func<View?>? outrasVersoes = null)
     {
         var sala = Sessao.Sala;
         float largura = Tema.LarguraDp(c) - (Tema.LarguraDp(c) >= 600 ? FundoDaSala.LarguraDaColuna + 48 : 32);
@@ -42,8 +42,14 @@ static partial class Telas
         if (Sessao.SalaAcabou || (sala is not { Connected: true } && sala?.Members.Count is null or 0))
         {
             // o grupo aberto ainda não chegou, mas as lives dos outros já podem estar aqui
-            if (Sessao.Lives.Count > 0) AdicionarLives(c, col, assistir, insignia, largura);
+            if (Sessao.Lives.Count > 0)
+            {
+                AdicionarLives(c, col, assistir, insignia, largura);
+                AdicionarOutrasVersoes(c, col, outrasVersoes);
+            }
             col.AddView(EsperandoSala(c, sala, criarGrupo, entrarComConvite));
+            // sem grupo não há sala para esperar: é o Início dessa conta
+            if (Sessao.Lives.Count == 0 && sala == null && Sessao.Conta.Grupos.Count == 0) AdicionarOutrasVersoes(c, col, outrasVersoes);
             if (meuCartao != null) col.AddView(meuCartao);
             return Rolagem(c, col);
         }
@@ -53,6 +59,7 @@ static partial class Telas
             var areas = Tema.Linha(c, GravityFlags.Top);
             var lives = Tema.Coluna(c);
             AdicionarLives(c, lives, assistir, insignia, largura - LarguraDoPainel - VaoDasAreas);
+            AdicionarOutrasVersoes(c, lives, outrasVersoes);
             areas.AddView(lives, Tema.Lp(0, Tema.Ajusta, 1));
             var painel = Tema.Coluna(c);
             AdicionarAmigos(c, painel, sala!, assistir, convidar, enviarArquivo, insignia, emGrade: true);
@@ -65,10 +72,17 @@ static partial class Telas
         else
         {
             AdicionarLives(c, col, assistir, insignia, largura);
+            AdicionarOutrasVersoes(c, col, outrasVersoes);
             AdicionarAmigos(c, col, sala!, assistir, convidar, enviarArquivo, insignia, emGrade: false);
             if (meuCartao != null) col.AddView(meuCartao);
         }
         return Rolagem(c, col);
+    }
+
+    /// <summary>O cartão das outras versões (spec 063, 4) vem logo depois das lives (ou do "Ninguém está transmitindo"), dentro da rolagem.</summary>
+    static void AdicionarOutrasVersoes(Context c, LinearLayout col, Func<View?>? outrasVersoes)
+    {
+        if (outrasVersoes?.Invoke() is { } cartao) col.AddView(ComMargemDeCima(c, cartao, 16));
     }
 
     // ------------------------------------------------------------------------------------------------ lives
